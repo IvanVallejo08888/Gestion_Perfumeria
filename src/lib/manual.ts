@@ -181,7 +181,7 @@ export const MANUAL: SeccionManual[] = [
         tipo: "numerada",
         items: [
           "En el menú toca **Facturación** y deja marcada la pestaña **Factura normal** («El cliente paga todo ahora»).",
-          "**Datos del cliente.** Escribe la **Identificación del cliente**. Si ya compró antes, el nombre, el teléfono, la dirección y el sector se llenan solos. Si es nuevo, complétalos y elige el **Sector** de la lista. Si la zona no está, toca **Agregar sector**, escribe el nombre y toca **Guardar y elegir**: queda elegida y guardada para las próximas ventas.",
+          "**Datos del cliente.** Escribe la **Identificación del cliente**. Si ya compró antes, el nombre, el teléfono, la dirección y el sector se llenan solos. Si es nuevo, complétalos y elige el **Sector** de la lista. Si la zona no está, toca **Agregar sector**, escribe el nombre y toca **Guardar y elegir**: queda elegida y guardada para las próximas ventas. En ventas a domicilio también puedes tocar **Usar mi ubicación**: el celular detecta el barrio donde estás y, al confirmar, queda como sector (la primera vez el navegador pide permiso para usar la ubicación; no se guarda tu ubicación, solo el nombre del barrio).",
           "**Productos.** Escribe parte del nombre o el código en **Buscar producto**. No importan mayúsculas ni tildes. Toca el botón **+** del perfume para agregarlo.",
           "Ajusta la cantidad con los botones **−** y **+**. Para sacar un perfume de la factura toca **Quitar**.",
           "**Opcional.** Abre **Aplicar descuento** para restar un valor, **Costo adicional** para sumar uno (por ejemplo el domicilio) o **Notas** para dejar un comentario en la factura.",
