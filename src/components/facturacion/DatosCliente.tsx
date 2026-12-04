@@ -29,6 +29,7 @@ import { Mensaje } from "../ui/Basicos";
 import { Boton } from "../ui/Boton";
 import { Campo, Selector } from "../ui/Campo";
 import { AgregarSector } from "./AgregarSector";
+import { UbicacionSector } from "./UbicacionSector";
 
 /** Cada campo ocupa 3 filas de la cuadrícula (etiqueta, campo, ayuda) y se alinea con su vecino. */
 const EN_FILA = "md:row-span-3 md:grid md:grid-rows-subgrid md:gap-y-0 md:[&>label]:self-end";
@@ -215,10 +216,13 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
             ))}
           </Selector>
         )}
-        {/* Debajo del sector (en computador, en su misma columna) */}
+        {/* Debajo del sector (en computador, en su misma columna). En celular, uno debajo del otro. */}
         {sectores && (
           <div className="md:col-start-2">
-            <AgregarSector onAgregado={onSectorAgregado} />
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <UbicacionSector onAgregado={onSectorAgregado} />
+              <AgregarSector onAgregado={onSectorAgregado} />
+            </div>
           </div>
         )}
       </div>
