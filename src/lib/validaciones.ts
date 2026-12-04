@@ -330,6 +330,9 @@ export const agregarSectoresSchema = z.object({
   nombres: z.array(nombreSector).min(1, "Escribe al menos un sector.").max(300, "Máximo 300 sectores a la vez."),
 });
 
+/** Un solo sector, el que agrega el vendedor desde la factura. */
+export const agregarSectorSchema = z.object({ nombre: nombreSector });
+
 export const editarSectorSchema = z.object({
   nombre: nombreSector.optional(),
   activo: z.boolean().optional(),
