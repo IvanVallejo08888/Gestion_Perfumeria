@@ -3,21 +3,22 @@
  *
  * Al abonar:
  *  - El valor se aplica a las cuotas en orden (primero la más antigua).
+ *  - El saldo se RECALCULA con la suma de los abonos válidos (no anulados), no se resta del
+ *    saldo guardado: así un saldo desfasado se corrige solo en el siguiente abono.
  *  - Cuando el saldo llega a 0, el crédito pasa de PENDIENTE a COMPLETADA
  *    y aparece en el historial de ventas completadas.
- *  - Se devuelve el comprobante del abono (para compartirlo con el cliente).
+ *  - Se devuelve el id del abono: el navegador pide de nuevo la factura actualizada y la
+ *    muestra con el recuadro «Abono de hoy» (una sola pantalla para compartir).
  *
  * Las ventas anuladas ("Eliminar venta") no aparecen aquí y no admiten abonos ni cambios de fecha.
  */
 import "server-only";
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { abonos, clientes, cuotas, facturas, usuarios } from "@/db/schema";
+import { abonos, clientes, cuotas, facturas } from "@/db/schema";
 import { ApiError, type VendedorSesion } from "@/lib/api";
 import { escaparLike, normalizarTelefono, normalizarTexto } from "@/lib/formato";
-import { idSchema } from "@/lib/validaciones";
-import type { ComprobanteAbono } from "@/tipos";
-import { obtenerFactura } from "./facturas";
+import { resumenPagosCredito, type ResumenPagosCredito } from "@/lib/pagos-credito";
 import { resolverPago, type DatosPago } from "./pagos";
 
 /**
@@ -76,17 +77,29 @@ export async function listarCreditos(localId: string, busqueda?: string) {
       creadoEn: true,
       completadaEn: true,
     },
-    with: { cuotas: { orderBy: asc(cuotas.numero), columns: { fechaVencimiento: true, estado: true } } },
+    with: {
+      cuotas: { orderBy: asc(cuotas.numero), columns: { fechaVencimiento: true, estado: true } },
+      abonos: { columns: { id: true, valor: true, medioPago: true, valorEfectivo: true, valorTransferencia: true, creadoEn: true, anulado: true } },
+    },
     orderBy: [asc(facturas.estado), desc(facturas.creadoEn)],
     limit: 200,
   });
 
-  return lista.map(({ cuotas: listaCuotas, ...f }) => {
+  return lista.map(({ cuotas: listaCuotas, abonos: listaAbonos, ...f }) => {
     const proxima = listaCuotas.find((c) => c.estado === "PENDIENTE");
+    const completadaEn = f.completadaEn?.toISOString() ?? null;
+    // Lo abonado y el saldo salen de la misma función que usa la factura
+    const pagos = resumenPagosCredito(
+      { total: f.total, completadaEn },
+      listaAbonos.map((a) => ({ ...a, creadoEn: a.creadoEn.toISOString(), recibidoPor: null })),
+    );
     return {
       ...f,
+      saldo: pagos.saldoPendiente,
+      totalAbonado: pagos.totalAbonado,
+      cantidadAbonos: pagos.cantidadAbonos,
       creadoEn: f.creadoEn.toISOString(),
-      completadaEn: f.completadaEn?.toISOString() ?? null,
+      completadaEn,
       totalCuotas: listaCuotas.length,
       cuotasPagadas: listaCuotas.filter((c) => c.estado === "PAGADA").length,
       proximaCuota: proxima?.fechaVencimiento.toISOString() ?? null,
@@ -95,6 +108,37 @@ export async function listarCreditos(localId: string, busqueda?: string) {
 }
 
 export type CreditoResumen = Awaited<ReturnType<typeof listarCreditos>>[number];
+
+/**
+ * Resumen de pagos de varios créditos a la vez (para el Excel y los reportes), con la misma
+ * función que usa la factura. Recibe total y completadaEn de cada crédito y consulta sus abonos.
+ */
+export async function resumenesPagosCredito(
+  creditos: { id: string; total: number; completadaEn: Date | null }[],
+): Promise<Map<string, ResumenPagosCredito>> {
+  const resultado = new Map<string, ResumenPagosCredito>();
+  if (creditos.length === 0) return resultado;
+  const filas = await db
+    .select({
+      id: abonos.id,
+      facturaId: abonos.facturaId,
+      valor: abonos.valor,
+      medioPago: abonos.medioPago,
+      valorEfectivo: abonos.valorEfectivo,
+      valorTransferencia: abonos.valorTransferencia,
+      creadoEn: abonos.creadoEn,
+      anulado: abonos.anulado,
+    })
+    .from(abonos)
+    .where(inArray(abonos.facturaId, creditos.map((c) => c.id)));
+  const porFactura = new Map<string, typeof filas>();
+  for (const a of filas) porFactura.set(a.facturaId, [...(porFactura.get(a.facturaId) ?? []), a]);
+  for (const c of creditos) {
+    const lista = (porFactura.get(c.id) ?? []).map(({ facturaId: _f, ...a }) => ({ ...a, creadoEn: a.creadoEn.toISOString(), recibidoPor: null }));
+    resultado.set(c.id, resumenPagosCredito({ total: c.total, completadaEn: c.completadaEn?.toISOString() ?? null }, lista));
+  }
+  return resultado;
+}
 
 export async function registrarAbono(vendedor: VendedorSesion, facturaId: string, valor: number, pago: DatosPago, nota?: string) {
   // El medio de pago se valida sobre el valor del abono, con la misma lógica de la factura
@@ -112,8 +156,15 @@ export async function registrarAbono(vendedor: VendedorSesion, facturaId: string
     // La anulación también bloquea esta fila: si llega primero, el abono se rechaza aquí
     if (factura.anulada) throw new ApiError(400, "Esta venta fue eliminada: no se pueden registrar abonos.");
     if (factura.estado === "COMPLETADA") throw new ApiError(400, "Este crédito ya está pagado en su totalidad.");
-    if (valor > factura.saldo) {
-      throw new ApiError(400, `El abono no puede ser mayor que el saldo pendiente (${factura.saldo.toLocaleString("es-CO")}).`);
+
+    // Saldo real = total − abonos válidos (la fila está bloqueada: nadie más abona mientras tanto)
+    const [{ abonado }] = await tx
+      .select({ abonado: sql<number>`coalesce(sum(${abonos.valor}), 0)::int` })
+      .from(abonos)
+      .where(and(eq(abonos.facturaId, facturaId), eq(abonos.anulado, false)));
+    const saldoActual = Math.max(0, factura.total - Number(abonado));
+    if (valor > saldoActual) {
+      throw new ApiError(400, `El abono no puede ser mayor que el saldo pendiente (${saldoActual.toLocaleString("es-CO")}).`);
     }
 
     const [nuevo] = await tx
@@ -142,7 +193,7 @@ export async function registrarAbono(vendedor: VendedorSesion, facturaId: string
         .where(eq(cuotas.id, cuota.id));
     }
 
-    const nuevoSaldo = factura.saldo - valor;
+    const nuevoSaldo = saldoActual - valor;
     await tx
       .update(facturas)
       .set({
@@ -155,73 +206,8 @@ export async function registrarAbono(vendedor: VendedorSesion, facturaId: string
     return nuevo.id;
   });
 
-  // La factura actualizada y el comprobante del abono recién creado (para compartirlo sin otra consulta)
-  const [factura, abono] = await Promise.all([
-    obtenerFactura(vendedor.localId, facturaId),
-    obtenerComprobanteAbono(vendedor.localId, abonoId),
-  ]);
-  return { factura, abono };
-}
-
-/**
- * Comprobante de un abono del local del vendedor (si es de otro local o no existe: 404).
- * El número de abono, el total abonado y el saldo se calculan con los abonos de la factura
- * hasta este (en orden de fecha), así que muestran los valores de ESE momento aunque después
- * haya más abonos. Un crédito empieza con saldo = total, por eso saldo = total − abonado.
- */
-export async function obtenerComprobanteAbono(localId: string, abonoId: string): Promise<ComprobanteAbono> {
-  const noExiste = new ApiError(404, "El abono no existe.");
-  if (!idSchema.safeParse(abonoId).success) throw noExiste;
-
-  const abono = await db.query.abonos.findFirst({
-    where: eq(abonos.id, abonoId),
-    with: {
-      factura: {
-        columns: {
-          id: true,
-          localId: true,
-          numero: true,
-          total: true,
-          clienteNombre: true,
-          clienteIdentificacion: true,
-          clienteTelefono: true,
-        },
-        with: { local: { columns: { nombre: true, direccion: true, telefono: true } } },
-      },
-    },
-  });
-  if (!abono || abono.factura.localId !== localId) throw noExiste;
-
-  const [delCredito, recibio] = await Promise.all([
-    db
-      .select({ id: abonos.id, valor: abonos.valor })
-      .from(abonos)
-      .where(eq(abonos.facturaId, abono.facturaId))
-      .orderBy(asc(abonos.creadoEn), asc(abonos.id)),
-    abono.usuarioId
-      ? db.query.usuarios.findFirst({ where: eq(usuarios.id, abono.usuarioId), columns: { nombre: true } })
-      : Promise.resolve(undefined),
-  ]);
-
-  const posicion = delCredito.findIndex((a) => a.id === abono.id);
-  const totalAbonado = delCredito.slice(0, posicion + 1).reduce((suma, a) => suma + a.valor, 0);
-  const { local, localId: _local, ...factura } = abono.factura;
-
-  return {
-    id: abono.id,
-    numero: posicion + 1,
-    valor: abono.valor,
-    medioPago: abono.medioPago,
-    valorEfectivo: abono.valorEfectivo,
-    valorTransferencia: abono.valorTransferencia,
-    creadoEn: abono.creadoEn.toISOString(),
-    anulado: abono.anulado,
-    recibidoPor: recibio?.nombre ?? null,
-    totalAbonado,
-    saldo: Math.max(0, factura.total - totalAbonado),
-    factura,
-    local,
-  };
+  // Solo el id: la pantalla vuelve a pedir la factura al servidor (nunca muestra datos viejos)
+  return { abonoId };
 }
 
 /** Cambia la fecha y hora de cobro de una cuota que aún no se ha pagado. */

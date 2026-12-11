@@ -1,14 +1,16 @@
 /**
- * Texto y enlace para enviar una factura o un comprobante de abono por WhatsApp.
+ * Texto y enlace para enviar por WhatsApp una factura o el aviso de un abono.
  * Son funciones puras (sin navegador ni base de datos), por eso tienen pruebas unitarias.
  * WhatsApp no permite adjuntar imágenes desde un enlace: solo se puede llenar el texto.
  *
- * Al cliente NO se le envían las cuotas ni sus fechas (son de uso interno: cobros y avisos);
- * solo lo que ha abonado y lo que le falta.
+ * Al cliente NO se le envían las cuotas ni sus fechas (son de uso interno: cobros y avisos).
+ * Lo abonado y el saldo salen SIEMPRE de factura.pagos (resumenPagosCredito, calculado por
+ * el servidor con los abonos válidos), nunca de «total − saldo».
  */
-import { fecha, fechaHora, numeroFactura, pesos } from "./formato";
+import { fecha, fechaHora, hoyColombia, numeroFactura, pesos } from "./formato";
+import { resumenPagosCredito } from "./pagos-credito";
 import { textoMedioPago } from "./pagos";
-import type { ComprobanteAbono, FacturaDetalle, MedioPago } from "@/tipos";
+import type { FacturaDetalle, MedioPago } from "@/tipos";
 
 /** Intl usa espacios especiales ("$ 150.000"); en un mensaje de texto deben ser normales. */
 export const plano = (texto: string) => texto.replace(/[  ]/g, " ");
@@ -57,13 +59,14 @@ export function mensajeFactura(f: FacturaDetalle): string {
   if (f.descuento > 0) lineas.push(`Descuento: − ${dinero(f.descuento)}`);
   lineas.push(`*TOTAL: ${dinero(f.total)}*`);
 
-  if (f.tipo === "CREDITO") {
-    // Crédito: solo lo abonado y el saldo de HOY (sin cuotas ni fechas de cobro)
-    const abonado = f.total - f.saldo;
+  if (f.tipo === "CREDITO" && f.pagos) {
+    // Crédito: lo abonado y el saldo de HOY (sin cuotas ni fechas de cobro). Se decide por el TIPO,
+    // no por el estado: un crédito ya pagado sigue mostrando su información de pagos.
+    const p = f.pagos;
     lineas.push("Pago: Crédito");
-    if (abonado > 0) lineas.push(`Total abonado: ${dinero(abonado)}`);
-    lineas.push(`*Saldo pendiente: ${dinero(f.saldo)}*`);
-    if (f.estado === "COMPLETADA" && f.completadaEn) lineas.push(`✅ *Crédito pagado el ${plano(fecha(f.completadaEn))}*`);
+    if (p.totalAbonado > 0) lineas.push(`Total abonado: ${dinero(p.totalAbonado)}`);
+    if (p.pagadoCompletamente) lineas.push(`✔ *Crédito pagado el ${plano(fecha(p.fechaPago ?? f.creadoEn))}*`);
+    else lineas.push(`*Saldo pendiente: ${dinero(p.saldoPendiente)}*`);
   } else if (f.medioPago) {
     lineas.push(lineaMedioPago({ ...f, medioPago: f.medioPago }));
   }
@@ -79,40 +82,54 @@ export function enlaceWhatsApp(f: FacturaDetalle): string | null {
 
 /* --------------------------------- Abono --------------------------------- */
 
-/** Mensaje del comprobante de abono. Si con este abono terminó de pagar, lo felicita. */
-export function mensajeAbono(a: ComprobanteAbono): string {
+/** "Abono de hoy" si el abono es del día (hora de Colombia); si se reenvía otro día, solo "Abono". */
+export function etiquetaAbono(creadoEn: string, ahora: Date = new Date()): string {
+  return hoyColombia(new Date(creadoEn)) === hoyColombia(ahora) ? "Abono de hoy" : "Abono";
+}
+
+/** Medio de pago de un abono: "Efectivo" o "Mixto (efectivo $ … + transferencia $ …)". */
+function textoMedioAbono(a: { medioPago: MedioPago; valorEfectivo: number; valorTransferencia: number }): string {
+  if (a.medioPago === "MIXTO") {
+    return `Mixto (efectivo ${dinero(a.valorEfectivo)} + transferencia ${dinero(a.valorTransferencia)})`;
+  }
+  return textoMedioPago(a.medioPago);
+}
+
+/**
+ * Mensaje después de un abono, con los valores como quedaron JUSTO DESPUÉS de ese abono.
+ * Si con ese abono terminó de pagar, lo felicita. Devuelve null si el abono no existe en la
+ * factura o está anulado.
+ */
+export function mensajeAbono(f: FacturaDetalle, abonoId: string, ahora: Date = new Date()): string | null {
+  const abono = f.abonos.find((a) => a.id === abonoId);
+  if (!abono || abono.anulado || f.tipo !== "CREDITO") return null;
+  // Mismo cálculo que el servidor, cortado en este abono
+  const p = resumenPagosCredito({ total: f.total, completadaEn: f.completadaEn }, f.abonos, abonoId);
+
   const lineas = [
-    `¡Hola ${a.factura.clienteNombre}! Recibimos tu abono en ${a.local.nombre} 💜`,
-    `Factura N° ${numeroFactura(a.factura.numero)}`,
+    `¡Hola ${f.clienteNombre}! Recibimos tu abono en ${f.local.nombre} 💜`,
+    `Factura N° ${numeroFactura(f.numero)}`,
     SEPARADOR,
-    `Abono: *${dinero(a.valor)}*`,
-    `Fecha: ${fechaYHora(a.creadoEn)}`,
-    lineaMedioPago(a),
-    SEPARADOR,
+    `${etiquetaAbono(abono.creadoEn, ahora)}: *${dinero(abono.valor)}* · ${fechaYHora(abono.creadoEn)} · ${textoMedioAbono(abono)}`,
   ];
 
-  if (a.saldo === 0) {
-    lineas.push(
-      "🎉 *¡Tu crédito quedó pagado por completo!*",
-      `Total pagado: ${dinero(a.factura.total)}`,
-      "",
-      `¡Gracias por tu confianza y por cumplir con tus pagos! Te esperamos pronto en ${a.local.nombre} 💜`,
-    );
+  if (p.pagadoCompletamente) {
+    lineas.push("", `🎉 *¡Tu crédito quedó pagado por completo!* Total pagado: ${dinero(p.totalCredito)} — ¡Gracias por tu confianza!`);
   } else {
     lineas.push(
-      `Total abonado: ${dinero(a.totalAbonado)} de ${dinero(a.factura.total)}`,
-      `*Saldo pendiente: ${dinero(a.saldo)}*`,
+      `Total abonado: ${dinero(p.totalAbonado)} de ${dinero(p.totalCredito)}`,
+      `*Saldo faltante: ${dinero(p.saldoPendiente)}*`,
       "",
       "¡Gracias por tu abono! 🙌",
     );
   }
 
-  if (a.recibidoPor) lineas.push(`Recibido por ${a.recibidoPor}.`);
+  lineas.push(`Atendido por ${abono.recibidoPor ?? f.vendedorNombre}.`);
   return lineas.join("\n");
 }
 
 /** Enlace wa.me con el mensaje del abono, o null si el teléfono no sirve o el abono está anulado. */
-export function enlaceWhatsAppAbono(a: ComprobanteAbono): string | null {
-  if (a.anulado) return null;
-  return enlace(a.factura.clienteTelefono, mensajeAbono(a));
+export function enlaceWhatsAppAbono(f: FacturaDetalle, abonoId: string, ahora: Date = new Date()): string | null {
+  const texto = mensajeAbono(f, abonoId, ahora);
+  return texto ? enlace(f.clienteTelefono, texto) : null;
 }

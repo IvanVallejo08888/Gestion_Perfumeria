@@ -27,6 +27,7 @@ import { estaVencida, textoFormaPagoFinal, TEXTO_ESTADO_DEUDA } from "@/lib/deud
 import { fecha, fechaDia, fechaHora, MESES, numeroFactura, rangoDias, rangoPeriodo } from "@/lib/formato";
 import { textoMedioPago, textoMedioPagoGasto } from "@/lib/pagos";
 import { movimientosCaja } from "./caja";
+import { resumenesPagosCredito } from "./creditos";
 import { deudasParaReporte, pagosDeudasParaReporte } from "./deudas";
 import { ventasPorCategoria, type VentasPorCategoria } from "./dashboard";
 import { obtenerEstadisticas } from "./estadisticas";
@@ -118,7 +119,7 @@ async function obtenerCartera(localId?: string) {
         sector: facturas.clienteSector,
         vendedor: facturas.vendedorNombre,
         total: facturas.total,
-        saldo: facturas.saldo,
+        completadaEn: facturas.completadaEn,
       })
       .from(facturas)
       .innerJoin(locales, eq(facturas.localId, locales.id))
@@ -142,14 +143,19 @@ async function obtenerCartera(localId?: string) {
     cuotasPorFactura.set(c.facturaId, lista);
   }
 
+  // Abonado y saldo con la fuente única (abonos válidos), no con el saldo guardado
+  const pagos = await resumenesPagosCredito(creditos);
+
   return creditos
-    .map((f) => {
+    .map(({ completadaEn: _completada, ...f }) => {
       const pendientes = cuotasPorFactura.get(f.id) ?? []; // ya vienen ordenadas por fecha
       const vencidas = pendientes.filter((c) => c.fechaVencimiento < ahora);
       const proxima = pendientes.find((c) => c.fechaVencimiento >= ahora);
+      const resumen = pagos.get(f.id)!;
       return {
         ...f,
-        abonado: f.total - f.saldo,
+        abonado: resumen.totalAbonado,
+        saldo: resumen.saldoPendiente,
         cuotasVencidas: vencidas.length,
         valorVencido: sumarCampo(vencidas, (c) => c.pendiente),
         diasAtraso: vencidas[0] ? Math.floor((ahora.getTime() - vencidas[0].fechaVencimiento.getTime()) / UN_DIA) : 0,
@@ -380,6 +386,9 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
     { header: "Efectivo", key: "valorEfectivo", width: 15, style: { numFmt: FORMATO_PESOS } },
     { header: "Transferencia", key: "valorTransferencia", width: 15, style: { numFmt: FORMATO_PESOS } },
   ];
+  // Saldo de cada crédito con la fuente única (abonos válidos); en contado es 0
+  const pagosFacturas = await resumenesPagosCredito(listaFacturas.filter((f) => f.tipo === "CREDITO"));
+  const saldoDe = (f: (typeof listaFacturas)[number]) => pagosFacturas.get(f.id)?.saldoPendiente ?? 0;
   hojaFacturas.addRows(
     listaFacturas.map((f) => ({
       numero: numeroFactura(f.numero),
@@ -395,7 +404,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       adicional: f.adicional,
       descuento: f.descuento,
       total: f.total,
-      saldo: f.saldo,
+      saldo: saldoDe(f),
       // En el crédito el medio de pago se registra en cada abono (ver la hoja "Abonos")
       medioPago: f.medioPago ? textoMedioPago(f.medioPago) : "A crédito",
       valorEfectivo: f.valorEfectivo,
@@ -410,7 +419,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       adicional: sumarCampo(listaFacturas, (f) => f.adicional),
       descuento: sumarCampo(listaFacturas, (f) => f.descuento),
       total: sumarCampo(listaFacturas, (f) => f.total),
-      saldo: sumarCampo(listaFacturas, (f) => f.saldo),
+      saldo: sumarCampo(listaFacturas, saldoDe),
     });
   }
 

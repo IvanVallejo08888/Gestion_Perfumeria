@@ -733,6 +733,8 @@ export const cuotasRelations = relations(cuotas, ({ one }) => ({
 
 export const abonosRelations = relations(abonos, ({ one }) => ({
   factura: one(facturas, { fields: [abonos.facturaId], references: [facturas.id] }),
+  /** Quien recibió el abono (para "Atendido por" en el mensaje del abono). */
+  usuario: one(usuarios, { fields: [abonos.usuarioId], references: [usuarios.id] }),
 }));
 
 /* ------------------------------ Tipos útiles ----------------------------- */

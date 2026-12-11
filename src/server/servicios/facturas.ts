@@ -18,7 +18,8 @@ import { db } from "@/db";
 import { abonos, clientes, cuotas, facturaItems, facturas, locales, marcas, productos, sectores } from "@/db/schema";
 import { ApiError, type VendedorSesion } from "@/lib/api";
 import { camposBusquedaCliente, escaparLike, normalizarTexto, soloDigitos } from "@/lib/formato";
-import type { ClienteDatos, FacturaDetalle, FacturaResumen, MedioPago, ResultadoAnulacion } from "@/tipos";
+import { resumenPagosCredito } from "@/lib/pagos-credito";
+import type { AbonoDetalle, ClienteDatos, FacturaDetalle, FacturaResumen, MedioPago, ResultadoAnulacion } from "@/tipos";
 import { registrarMovimientos } from "./movimientos";
 import { resolverPago } from "./pagos";
 
@@ -302,13 +303,30 @@ export async function obtenerFactura(localId: string, id: string): Promise<Factu
       local: { columns: { nombre: true, direccion: true, telefono: true } },
       items: true,
       cuotas: { orderBy: asc(cuotas.numero) },
-      abonos: { orderBy: desc(abonos.creadoEn) },
+      abonos: { orderBy: [desc(abonos.creadoEn), desc(abonos.id)], with: { usuario: { columns: { nombre: true } } } },
     },
   });
   if (!f) throw new ApiError(404, "La factura no existe.");
 
+  const listaAbonos: AbonoDetalle[] = f.abonos.map((a) => ({
+    id: a.id,
+    valor: a.valor,
+    medioPago: a.medioPago,
+    valorEfectivo: a.valorEfectivo,
+    valorTransferencia: a.valorTransferencia,
+    nota: a.nota,
+    creadoEn: a.creadoEn.toISOString(),
+    anulado: a.anulado,
+    recibidoPor: a.usuario?.nombre ?? null,
+  }));
+  // Fuente única de lo abonado y del saldo (solo créditos); se calcula con los abonos, no con el saldo guardado
+  const pagos =
+    f.tipo === "CREDITO" ? resumenPagosCredito({ total: f.total, completadaEn: f.completadaEn?.toISOString() ?? null }, listaAbonos) : null;
+
   return {
     ...serializarResumen(f),
+    // En un crédito, el saldo que se muestra es el calculado (igual al guardado si todo está al día)
+    saldo: pagos ? pagos.saldoPendiente : f.saldo,
     clienteTelefono: f.clienteTelefono,
     clienteDireccion: f.clienteDireccion,
     clienteSector: f.clienteSector,
@@ -341,15 +359,8 @@ export async function obtenerFactura(localId: string, id: string): Promise<Factu
       estado: c.estado,
       pagadaEn: c.pagadaEn?.toISOString() ?? null,
     })),
-    abonos: f.abonos.map((a) => ({
-      id: a.id,
-      valor: a.valor,
-      medioPago: a.medioPago,
-      valorEfectivo: a.valorEfectivo,
-      valorTransferencia: a.valorTransferencia,
-      nota: a.nota,
-      creadoEn: a.creadoEn.toISOString(),
-    })),
+    abonos: listaAbonos,
+    pagos,
   };
 }
 
