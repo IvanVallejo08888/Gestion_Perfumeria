@@ -56,16 +56,17 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
     // aquí como cliente nuevo de este local (no se mezclan historiales).
     const identificacion = soloDigitos(datos.cliente.identificacion);
     const busqueda = camposBusquedaCliente(datos.cliente.nombre, datos.cliente.telefono);
+    // La empresa llega del formulario pero todavía no se guarda en la base de datos
+    const { empresa: _empresaSinGuardar, ...datosCliente } = datos.cliente;
     const [cliente] = await tx
       .insert(clientes)
-      .values({ localId, ...datos.cliente, identificacion, ...busqueda })
+      .values({ localId, ...datosCliente, identificacion, ...busqueda })
       .onConflictDoUpdate({
         target: [clientes.localId, clientes.identificacion],
         set: {
           nombre: datos.cliente.nombre,
           telefono: datos.cliente.telefono,
           direccion: datos.cliente.direccion,
-          empresa: datos.cliente.empresa,
           sector: datos.cliente.sector,
           ...busqueda,
           actualizadoEn: new Date(),
@@ -162,7 +163,6 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
         clienteNombreBusqueda: normalizarTexto(cliente.nombre),
         clienteTelefono: cliente.telefono,
         clienteDireccion: cliente.direccion,
-        clienteEmpresa: cliente.empresa,
         clienteSector: cliente.sector,
         subtotal,
         adicional: datos.adicional,
@@ -320,7 +320,6 @@ export async function obtenerFactura(localId: string, id: string): Promise<Factu
     ...serializarResumen(f),
     clienteTelefono: f.clienteTelefono,
     clienteDireccion: f.clienteDireccion,
-    clienteEmpresa: f.clienteEmpresa,
     clienteSector: f.clienteSector,
     vendedorNombre: f.vendedorNombre,
     subtotal: f.subtotal,

@@ -63,7 +63,8 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
   function aplicarCliente(cliente: ClienteDatos) {
     // Si su sector no está en la lista de este local, el selector queda vacío para que el vendedor elija uno
     const sectorVigente = sectores?.some((s) => s.nombre === cliente.sector);
-    onCambio({ ...cliente, sector: sectorVigente ? cliente.sector : "" });
+    // La empresa aún no se guarda en el cliente: se conserva lo que el vendedor ya escribió
+    onCambio({ ...cliente, empresa: valor.empresa ?? "", sector: sectorVigente ? cliente.sector : "" });
   }
 
   async function buscar(texto: string) {
@@ -197,7 +198,7 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
           etiqueta="Empresa (opcional)"
           autoComplete="off"
           maxLength={120}
-          value={valor.empresa}
+          value={valor.empresa ?? ""}
           onChange={(e) => cambiar("empresa", e.target.value)}
           error={errores.empresa}
           ayuda="Donde trabaja el cliente, si aplica."

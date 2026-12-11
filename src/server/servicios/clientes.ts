@@ -32,7 +32,6 @@ const COLUMNAS_CLIENTE = {
   nombre: clientes.nombre,
   telefono: clientes.telefono,
   direccion: clientes.direccion,
-  empresa: clientes.empresa,
   sector: clientes.sector,
 };
 
@@ -237,7 +236,6 @@ export async function obtenerCliente(localId: string, id: string): Promise<Clien
     nombre: cliente.nombre,
     telefono: cliente.telefono,
     direccion: cliente.direccion,
-    empresa: cliente.empresa,
     sector: cliente.sector,
     creadoEn: cliente.creadoEn.toISOString(),
   };
