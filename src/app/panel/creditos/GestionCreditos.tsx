@@ -36,6 +36,7 @@ interface Credito {
   clienteNombre: string;
   clienteIdentificacion: string;
   clienteTelefono: string;
+  clienteEmpresa: string | null;
   total: number;
   /** Calculado por el servidor con los abonos válidos (resumenPagosCredito). */
   saldo: number;
@@ -128,7 +129,8 @@ export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }
                 <Tarjeta className={`h-full ${c.estado === "PENDIENTE" && vencida(c.proximaCuota) ? "border-peligro-700" : ""}`}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-2xl font-bold">{c.clienteNombre}</h3>
+                      <h3 className="text-2xl font-bold break-words">{c.clienteNombre}</h3>
+                      {c.clienteEmpresa && <p className="text-base break-words text-texto-suave">Empresa: {c.clienteEmpresa}</p>}
                       <p className="text-base text-texto-suave">
                         C.C. {c.clienteIdentificacion} · Tel. {c.clienteTelefono}
                       </p>

@@ -72,6 +72,7 @@ export async function listarCreditos(localId: string, busqueda?: string) {
       clienteNombre: true,
       clienteIdentificacion: true,
       clienteTelefono: true,
+      clienteEmpresa: true,
       total: true,
       saldo: true,
       creadoEn: true,

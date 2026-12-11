@@ -91,7 +91,9 @@ export function VistaFactura({ factura, abonoDestacadoId }: { factura: FacturaDe
       )}
 
       <div className="mt-4 border-y border-dashed border-black py-3">
-        <p><b>Cliente:</b> {factura.clienteNombre}</p>
+        <p className="break-words"><b>Cliente:</b> {factura.clienteNombre}</p>
+        {/* Solo si el cliente tenía empresa el día de la venta (las facturas antiguas no la tienen) */}
+        {factura.clienteEmpresa && <p className="break-words"><b>Empresa:</b> {factura.clienteEmpresa}</p>}
         <p><b>Identificación:</b> {factura.clienteIdentificacion}</p>
         <p><b>Teléfono:</b> {factura.clienteTelefono}</p>
         <p><b>Dirección:</b> {factura.clienteDireccion}</p>

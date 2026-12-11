@@ -9,6 +9,7 @@
  *   de este local, con su propio historial.
  * - Si el servidor falla, se avisa para intentar de nuevo (no se da por "cliente nuevo").
  * El sector se elige de la lista que definió el administrador para el local.
+ * La empresa es opcional: se llena sola al reconocer la cédula; si se deja vacía, se guarda sin empresa.
  */
 "use client";
 
@@ -32,7 +33,7 @@ import { Campo, Selector } from "../ui/Campo";
 /** Cada campo ocupa 3 filas de la cuadrícula (etiqueta, campo, ayuda) y se alinea con su vecino. */
 const EN_FILA = "md:row-span-3 md:grid md:grid-rows-subgrid md:gap-y-0 md:[&>label]:self-end";
 
-export const CLIENTE_VACIO: ClienteDatos = { identificacion: "", nombre: "", telefono: "", direccion: "", sector: "" };
+export const CLIENTE_VACIO: ClienteDatos = { identificacion: "", nombre: "", telefono: "", direccion: "", sector: "", empresa: "" };
 
 interface Props {
   valor: ClienteDatos;
@@ -59,7 +60,7 @@ export function DatosCliente({ valor, onCambio, errores, sectores }: Props) {
   function aplicarCliente(cliente: ClienteDatos) {
     // Si su sector no está en la lista de este local, el selector queda vacío para que el vendedor elija uno
     const sectorVigente = sectores?.some((s) => s.nombre === cliente.sector);
-    onCambio({ ...cliente, sector: sectorVigente ? cliente.sector : "" });
+    onCambio({ ...cliente, empresa: cliente.empresa ?? "", sector: sectorVigente ? cliente.sector : "" });
   }
 
   async function buscar(texto: string) {
@@ -171,6 +172,16 @@ export function DatosCliente({ valor, onCambio, errores, sectores }: Props) {
         onChange={(e) => cambiar("telefono", e.target.value)}
         error={errores.telefono}
         obligatorio
+      />
+      <Campo
+        className="md:col-span-2"
+        etiqueta="Empresa (opcional)"
+        autoComplete="off"
+        maxLength={120}
+        value={valor.empresa ?? ""}
+        onChange={(e) => cambiar("empresa", e.target.value)}
+        error={errores.empresa}
+        ayuda="Donde trabaja el cliente, si aplica"
       />
       {/*
         Dirección y sector en la misma fila (en celular, uno debajo del otro). Con subgrid, la etiqueta,

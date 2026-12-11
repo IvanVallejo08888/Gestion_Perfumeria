@@ -15,6 +15,7 @@ const base: FacturaDetalle = {
   clienteTelefono: "300 123 4567",
   clienteDireccion: "Calle 18 #25-30, barrio Las Cuadras",
   clienteSector: "Centro",
+  clienteEmpresa: null,
   vendedorNombre: "Luisa",
   total: 95000,
   saldo: 0,
@@ -271,5 +272,30 @@ describe("enlaceWhatsAppAbono", () => {
   it("null si el teléfono no es válido o el abono está anulado", () => {
     assert.equal(enlaceWhatsAppAbono(conAbonos([abonoDetalle(10000)], { clienteTelefono: "7234567" }), "a1", HOY), null);
     assert.equal(enlaceWhatsAppAbono(conAbonos([abonoDetalle(10000, 1, { anulado: true })]), "a1", HOY), null);
+  });
+});
+
+describe("empresa del cliente", () => {
+  const conEmpresa = (f: FacturaDetalle) => ({ ...f, clienteEmpresa: "Almacenes Éxito" });
+
+  it("factura con empresa: «Empresa: X» en los datos del cliente, antes del detalle", () => {
+    const lineas = mensajeFactura(conEmpresa(conAbonos([]))).split("\n");
+    assert.match(lineas[1], /^Factura N° 000007/);
+    assert.equal(lineas[2], "Empresa: Almacenes Éxito");
+    assert.equal(lineas[3], "———");
+    assert.ok(lineas.includes("*Saldo pendiente: $ 140.000*"));
+  });
+
+  it("abono con empresa: también lleva la línea", () => {
+    const lineas = mensajeAbono(conEmpresa(conAbonos([abonoDetalle(10000)])), "a1", HOY)!.split("\n");
+    assert.equal(lineas[1], "Factura N° 000007");
+    assert.equal(lineas[2], "Empresa: Almacenes Éxito");
+    assert.equal(lineas[3], "———");
+  });
+
+  it("sin empresa (null o factura antigua): no aparece ni la etiqueta", () => {
+    assert.ok(!mensajeFactura(base).includes("Empresa"));
+    assert.ok(!mensajeFactura(conAbonos([])).includes("Empresa"));
+    assert.ok(!mensajeAbono(conAbonos([abonoDetalle(10000)]), "a1", HOY)!.includes("Empresa"));
   });
 });

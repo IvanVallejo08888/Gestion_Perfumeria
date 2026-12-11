@@ -30,6 +30,8 @@ export interface ClienteDatos {
   telefono: string;
   direccion: string;
   sector: string;
+  /** Donde trabaja el cliente (opcional). null o vacío = sin empresa. */
+  empresa?: string | null;
 }
 
 export interface ProductoVenta {
@@ -107,6 +109,8 @@ export interface FacturaResumen {
   estado: EstadoFactura;
   clienteNombre: string;
   clienteIdentificacion: string;
+  /** Copia de la empresa del cliente el día de la venta (null si no tenía o si la factura es antigua). */
+  clienteEmpresa: string | null;
   total: number;
   saldo: number;
   /** Vacío en los créditos: el dinero entra con cada abono. */
@@ -357,6 +361,7 @@ export interface ClienteFila {
   nombre: string;
   telefono: string;
   sector: string;
+  empresa: string | null;
   compras: number;
   totalComprado: number;
   saldoPendiente: number;

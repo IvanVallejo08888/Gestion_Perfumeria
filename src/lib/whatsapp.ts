@@ -43,12 +43,19 @@ function lineaMedioPago(pago: { medioPago: MedioPago; valorEfectivo: number; val
   return `Pago: ${textoMedioPago(pago.medioPago)}`;
 }
 
+/** "Empresa: X" si el cliente tiene empresa; si no, ninguna línea. */
+function lineaEmpresa(f: { clienteEmpresa: string | null }): string[] {
+  return f.clienteEmpresa ? [`Empresa: ${f.clienteEmpresa}`] : [];
+}
+
 /* -------------------------------- Factura -------------------------------- */
 
 export function mensajeFactura(f: FacturaDetalle): string {
   const lineas = [
     `¡Hola ${f.clienteNombre}! Gracias por tu compra en ${f.local.nombre} 💜`,
     `Factura N° ${numeroFactura(f.numero)} · ${fechaYHora(f.creadoEn)}`,
+    // Datos del cliente: la empresa solo si la tiene
+    ...lineaEmpresa(f),
     SEPARADOR,
     ...f.items.map((i) => `• ${i.nombreProducto} x${i.cantidad} — ${dinero(i.subtotal)}`),
     SEPARADOR,
@@ -109,6 +116,7 @@ export function mensajeAbono(f: FacturaDetalle, abonoId: string, ahora: Date = n
   const lineas = [
     `¡Hola ${f.clienteNombre}! Recibimos tu abono en ${f.local.nombre} 💜`,
     `Factura N° ${numeroFactura(f.numero)}`,
+    ...lineaEmpresa(f),
     SEPARADOR,
     `${etiquetaAbono(abono.creadoEn, ahora)}: *${dinero(abono.valor)}* · ${fechaYHora(abono.creadoEn)} · ${textoMedioAbono(abono)}`,
   ];

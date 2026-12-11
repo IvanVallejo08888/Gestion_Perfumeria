@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  camposBusquedaCliente,
   coincideBusqueda,
   compactarTexto,
   escaparLike,
@@ -120,5 +121,15 @@ describe("normalizarTelefono", () => {
     assert.equal(normalizarTelefono("5712345"), "5712345");
     assert.equal(normalizarTelefono("57"), "57");
     assert.equal(normalizarTelefono("6027201234"), "6027201234");
+  });
+});
+
+describe("camposBusquedaCliente: empresa", () => {
+  it("normaliza la empresa igual que el nombre (sin tildes, signos ni mayúsculas)", () => {
+    assert.equal(camposBusquedaCliente("Ana", "3001234567", "Almacenes ÉXITO S.A.").empresaBusqueda, "almacenes exito s a");
+  });
+  it("sin empresa: texto vacío", () => {
+    assert.equal(camposBusquedaCliente("Ana", "3001234567", null).empresaBusqueda, "");
+    assert.equal(camposBusquedaCliente("Ana", "3001234567").empresaBusqueda, "");
   });
 });

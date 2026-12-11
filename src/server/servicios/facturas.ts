@@ -55,10 +55,11 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
     // crear el mismo cliente dos veces por puntos o espacios. Un cliente copiado de otro local entra
     // aquí como cliente nuevo de este local (no se mezclan historiales).
     const identificacion = soloDigitos(datos.cliente.identificacion);
-    const busqueda = camposBusquedaCliente(datos.cliente.nombre, datos.cliente.telefono);
+    const empresa = datos.cliente.empresa?.trim() || null;
+    const busqueda = camposBusquedaCliente(datos.cliente.nombre, datos.cliente.telefono, empresa);
     const [cliente] = await tx
       .insert(clientes)
-      .values({ localId, ...datos.cliente, identificacion, ...busqueda })
+      .values({ localId, ...datos.cliente, identificacion, empresa, ...busqueda })
       .onConflictDoUpdate({
         target: [clientes.localId, clientes.identificacion],
         set: {
@@ -66,6 +67,8 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
           telefono: datos.cliente.telefono,
           direccion: datos.cliente.direccion,
           sector: datos.cliente.sector,
+          // Lo que quedó en el formulario: si la vendedora borró la empresa, queda sin empresa (null)
+          empresa,
           ...busqueda,
           actualizadoEn: new Date(),
         },
@@ -162,6 +165,7 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
         clienteTelefono: cliente.telefono,
         clienteDireccion: cliente.direccion,
         clienteSector: cliente.sector,
+        clienteEmpresa: cliente.empresa,
         subtotal,
         adicional: datos.adicional,
         descuento: datos.descuento,
@@ -283,6 +287,7 @@ export const COLUMNAS_RESUMEN = {
   estado: facturas.estado,
   clienteNombre: facturas.clienteNombre,
   clienteIdentificacion: facturas.clienteIdentificacion,
+  clienteEmpresa: facturas.clienteEmpresa,
   total: facturas.total,
   saldo: facturas.saldo,
   medioPago: facturas.medioPago,
@@ -371,6 +376,7 @@ export function serializarResumen(f: {
   estado: "PENDIENTE" | "COMPLETADA";
   clienteNombre: string;
   clienteIdentificacion: string;
+  clienteEmpresa: string | null;
   total: number;
   saldo: number;
   medioPago: MedioPago | null;
@@ -390,6 +396,7 @@ export function serializarResumen(f: {
     estado: f.estado,
     clienteNombre: f.clienteNombre,
     clienteIdentificacion: f.clienteIdentificacion,
+    clienteEmpresa: f.clienteEmpresa,
     total: f.total,
     saldo: f.saldo,
     medioPago: f.medioPago,
