@@ -8,7 +8,7 @@
  * - Si la cédula está en OTRO local, se ofrece copiar sus datos; al facturar queda como cliente
  *   de este local, con su propio historial.
  * - Si el servidor falla, se avisa para intentar de nuevo (no se da por "cliente nuevo").
- * El sector se elige de la lista que definió el administrador para el local.
+ * El sector se elige de la lista del local; si la zona no está, el vendedor la agrega ahí mismo.
  * La empresa es opcional: se llena sola al reconocer la cédula; si se deja vacía, se guarda sin empresa.
  */
 "use client";
@@ -29,6 +29,8 @@ import type { ClienteDatos, NombreActivo } from "@/tipos";
 import { Mensaje } from "../ui/Basicos";
 import { Boton } from "../ui/Boton";
 import { Campo, Selector } from "../ui/Campo";
+import { AgregarSector } from "./AgregarSector";
+import { UbicacionSector } from "./UbicacionSector";
 
 /** Cada campo ocupa 3 filas de la cuadrícula (etiqueta, campo, ayuda) y se alinea con su vecino. */
 const EN_FILA = "md:row-span-3 md:grid md:grid-rows-subgrid md:gap-y-0 md:[&>label]:self-end";
@@ -41,9 +43,11 @@ interface Props {
   errores: Partial<Record<keyof ClienteDatos, string>>;
   /** Sectores activos del local (null mientras cargan). */
   sectores: NombreActivo[] | null;
+  /** Después de que el vendedor agrega un sector nuevo: recargar la lista y dejarlo elegido. */
+  onSectorAgregado: (nombre: string) => Promise<void> | void;
 }
 
-export function DatosCliente({ valor, onCambio, errores, sectores }: Props) {
+export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgregado }: Props) {
   const [estado, setEstado] = useState<EstadoBusquedaCliente>("");
   /** Datos del cliente encontrado en otro local, esperando que el vendedor acepte usarlos. */
   const [deOtroLocal, setDeOtroLocal] = useState<ClienteDatos | null>(null);
@@ -202,7 +206,7 @@ export function DatosCliente({ valor, onCambio, errores, sectores }: Props) {
         {sectores?.length === 0 ? (
           <div className="md:row-span-3 md:self-end">
             <Mensaje tono="alerta" titulo="Sector">
-              El administrador aún no ha agregado sectores para este local
+              Este local aún no tiene sectores. Agrega la zona del cliente con el botón de abajo.
             </Mensaje>
           </div>
         ) : (
@@ -222,6 +226,15 @@ export function DatosCliente({ valor, onCambio, errores, sectores }: Props) {
               </option>
             ))}
           </Selector>
+        )}
+        {/* Debajo del sector (en computador, en su misma columna). En celular, uno debajo del otro. */}
+        {sectores && (
+          <div className="md:col-start-2">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <UbicacionSector onAgregado={onSectorAgregado} />
+              <AgregarSector onAgregado={onSectorAgregado} />
+            </div>
+          </div>
         )}
       </div>
     </fieldset>

@@ -255,6 +255,11 @@ export const cuotaSchema = z.object({
   fechaVencimiento: z.iso.datetime({ offset: true, error: "Fecha de cuota no válida." }),
 });
 
+/** Cuota al crear un crédito: fecha + valor que escribió la vendedora (el servidor revisa que sumen el total). */
+export const cuotaNuevaSchema = cuotaSchema.extend({
+  valor: dineroSchema("El valor de la cuota").refine((v) => v > 0, "Cada cuota debe tener un valor mayor que cero."),
+});
+
 const medioPagoSchema = z.enum(["EFECTIVO", "TRANSFERENCIA", "MIXTO"], { error: "Elige el medio de pago." });
 
 /**
@@ -274,7 +279,7 @@ export const crearFacturaSchema = z
     adicional: dineroSchema("El pago adicional").default(0),
     descuento: dineroSchema("El descuento").default(0),
     notas: z.string().trim().max(300).optional(),
-    cuotas: z.array(cuotaSchema).max(60, "Máximo 60 cuotas.").optional(),
+    cuotas: z.array(cuotaNuevaSchema).max(60, "Máximo 60 cuotas.").optional(),
     // Solo para ventas de contado: en el crédito el dinero entra con cada abono
     medioPago: medioPagoSchema.optional(),
     ...valoresPago,
@@ -325,6 +330,15 @@ const nombreSector = texto("El nombre del sector", 80);
 /** Varios nombres a la vez (el administrador puede pegar una lista). */
 export const agregarSectoresSchema = z.object({
   nombres: z.array(nombreSector).min(1, "Escribe al menos un sector.").max(300, "Máximo 300 sectores a la vez."),
+});
+
+/** Un solo sector, el que agrega el vendedor desde la factura. */
+export const agregarSectorSchema = z.object({ nombre: nombreSector });
+
+/** Ubicación GPS del vendedor para detectar el barrio (llega como texto en la URL). */
+export const coordenadasSchema = z.object({
+  lat: z.coerce.number({ error: "Latitud no válida." }).min(-90, "Latitud no válida.").max(90, "Latitud no válida."),
+  lon: z.coerce.number({ error: "Longitud no válida." }).min(-180, "Longitud no válida.").max(180, "Longitud no válida."),
 });
 
 export const editarSectorSchema = z.object({
