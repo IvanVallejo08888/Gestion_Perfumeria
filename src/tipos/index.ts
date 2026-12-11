@@ -30,6 +30,8 @@ export interface ClienteDatos {
   telefono: string;
   direccion: string;
   sector: string;
+  /** Donde trabaja el cliente (opcional). null o vacío = sin empresa. */
+  empresa?: string | null;
 }
 
 export interface ProductoVenta {
@@ -92,40 +94,13 @@ export interface AbonoDetalle {
   valorTransferencia: number;
   nota: string | null;
   creadoEn: string;
-}
-
-/**
- * Comprobante de un abono (lo que se le comparte al cliente).
- * totalAbonado y saldo son los de JUSTO DESPUÉS de este abono, no los de hoy:
- * así un comprobante antiguo sigue mostrando los valores de ese día.
- */
-export interface ComprobanteAbono {
-  id: string;
-  /** Número del abono dentro de la factura (1, 2, 3…), en orden de fecha. */
-  numero: number;
-  valor: number;
-  medioPago: MedioPago;
-  valorEfectivo: number;
-  valorTransferencia: number;
-  creadoEn: string;
-  /** El abono se anuló junto con la venta: el comprobante ya no vale. */
+  /** Se anuló junto con la venta: se conserva, pero no cuenta como pago. */
   anulado: boolean;
   /** Nombre de quien recibió el abono (null si ese usuario ya no existe). */
   recibidoPor: string | null;
-  /** Suma de los abonos hasta este (incluido). */
-  totalAbonado: number;
-  /** Saldo que quedó después de este abono. */
-  saldo: number;
-  factura: {
-    id: string;
-    numero: number;
-    total: number;
-    clienteNombre: string;
-    clienteIdentificacion: string;
-    clienteTelefono: string;
-  };
-  local: { nombre: string; direccion: string | null; telefono: string | null };
 }
+
+export type { AbonoResumen, ResumenPagosCredito } from "@/lib/pagos-credito";
 
 export interface FacturaResumen {
   id: string;
@@ -134,6 +109,8 @@ export interface FacturaResumen {
   estado: EstadoFactura;
   clienteNombre: string;
   clienteIdentificacion: string;
+  /** Copia de la empresa del cliente el día de la venta (null si no tenía o si la factura es antigua). */
+  clienteEmpresa: string | null;
   total: number;
   saldo: number;
   /** Vacío en los créditos: el dinero entra con cada abono. */
@@ -170,7 +147,13 @@ export interface FacturaDetalle extends FacturaResumen {
   local: { nombre: string; direccion: string | null; telefono: string | null };
   items: ({ id: string; nombreProducto: string; precioUnitario: number; cantidad: number; subtotal: number } & Clasificacion)[];
   cuotas: CuotaDetalle[];
+  /** Todos los abonos (también los anulados, marcados), del más reciente al más antiguo. */
   abonos: AbonoDetalle[];
+  /**
+   * Resumen de pagos calculado por el servidor a partir de los abonos (resumenPagosCredito).
+   * null en las ventas de contado. Es lo ÚNICO que se usa para mostrar abonado y saldo.
+   */
+  pagos: import("@/lib/pagos-credito").ResumenPagosCredito | null;
 }
 
 /** Sector, marca o categoría de gasto: un nombre que se puede desactivar. */
@@ -378,6 +361,7 @@ export interface ClienteFila {
   nombre: string;
   telefono: string;
   sector: string;
+  empresa: string | null;
   compras: number;
   totalComprado: number;
   saldoPendiente: number;

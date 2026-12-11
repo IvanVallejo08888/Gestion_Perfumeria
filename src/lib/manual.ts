@@ -181,7 +181,7 @@ export const MANUAL: SeccionManual[] = [
         tipo: "numerada",
         items: [
           "En el menú toca **Facturación** y deja marcada la pestaña **Factura normal** («El cliente paga todo ahora»).",
-          "**Datos del cliente.** Escribe la **Identificación del cliente**. Si ya compró antes, el nombre, el teléfono, la dirección y el sector se llenan solos. Si es nuevo, complétalos y elige el **Sector** de la lista. Si la zona no está, toca **Agregar sector**, escribe el nombre y toca **Guardar y elegir**: queda elegida y guardada para las próximas ventas. En ventas a domicilio también puedes tocar **Usar mi ubicación**: el celular detecta el barrio donde estás y, al confirmar, queda como sector (la primera vez el navegador pide permiso para usar la ubicación; no se guarda tu ubicación, solo el nombre del barrio).",
+          "**Datos del cliente.** Escribe la **Identificación del cliente**. Si ya compró antes, el nombre, el teléfono, la dirección y el sector se llenan solos. Si es nuevo, complétalos y elige el **Sector** de la lista. Si la zona no está, toca **Agregar sector**, escribe el nombre y toca **Guardar y elegir**: queda elegida y guardada para las próximas ventas. En ventas a domicilio también puedes tocar **Usar mi ubicación**: el celular detecta el barrio donde estás y, al confirmar, queda como sector (la primera vez el navegador pide permiso para usar la ubicación; no se guarda tu ubicación, solo el nombre del barrio). **Empresa (opcional)** es donde trabaja el cliente: si la escribes, sale en la factura y en el WhatsApp; si la dejas vacía, no aparece.",
           "**Productos.** Escribe parte del nombre o el código en **Buscar producto**. No importan mayúsculas ni tildes. Toca el botón **+** del perfume para agregarlo.",
           "Ajusta la cantidad con los botones **−** y **+**. Para sacar un perfume de la factura toca **Quitar**.",
           "**Opcional.** Abre **Aplicar descuento** para restar un valor, **Costo adicional** para sumar uno (por ejemplo el domicilio) o **Notas** para dejar un comentario en la factura.",
@@ -303,14 +303,14 @@ export const MANUAL: SeccionManual[] = [
           "Escribe el **Valor del abono**.",
           "Elige el **Medio de pago del abono**: Efectivo, Transferencia o Mixto.",
           "Si quieres, escribe una **Nota**.",
-          "Toca **Registrar abono**. Se abre la ventana **¡Abono registrado!** con el comprobante del abono.",
-          "Toca **Enviar por WhatsApp al cliente** para mandarle el comprobante como mensaje, o usa **Compartir imagen**, **Compartir PDF**, **Descargar PDF** o **Imprimir**.",
+          "Toca **Registrar abono**. Se abre la ventana **¡Abono registrado!** con la factura actualizada.",
+          "Toca **Enviar por WhatsApp al cliente** para mandarle el abono como mensaje, o usa **Compartir imagen**, **Compartir PDF**, **Descargar PDF** o **Imprimir**.",
         ],
       },
       {
         tipo: "parrafo",
         texto:
-          "El comprobante muestra el valor abonado, el medio de pago, el total abonado y el **Saldo pendiente** que quedó. No muestra las cuotas. Si con ese abono el cliente terminó de pagar, dice **¡CRÉDITO PAGADO POR COMPLETO!** y le agradece por cumplir.",
+          "Arriba de la factura aparece el recuadro **Abono de hoy** con el valor, la fecha y hora, el medio de pago, el **Total abonado** y el **Saldo faltante**. Debajo del total, la factura lista los abonos realizados, el total abonado y el **Saldo pendiente**. No muestra las cuotas. Si con ese abono el cliente terminó de pagar, dice **CRÉDITO PAGADO POR COMPLETO** y le agradece por completar su crédito.",
       },
       {
         tipo: "parrafo",
@@ -324,7 +324,7 @@ export const MANUAL: SeccionManual[] = [
           "En la tarjeta del crédito toca **Cuotas y abonos**.",
           "En **Plan de pagos** cada cuota dice si está **Pagada**, **Pendiente** o cuánto lleva abonado.",
           "Para mover un cobro, cambia la **Fecha y hora de cobro** de esa cuota y toca **Guardar fecha**. No se puede cambiar la fecha de una cuota ya pagada.",
-          "Más abajo, **Abonos recibidos** muestra cada pago que ha hecho el cliente. Con **Ver comprobante** vuelves a abrir el comprobante de ese abono para compartirlo; muestra el saldo que quedó ese día.",
+          "Más abajo, **Abonos recibidos** muestra cada pago que ha hecho el cliente. Con **Ver comprobante** se abre la factura con ese abono destacado para volver a compartirlo; el recuadro muestra el saldo que quedó ese día. Un abono de una venta eliminada dice **Anulado** y no cuenta como pago.",
         ],
       },
       {

@@ -27,6 +27,7 @@ import { estaVencida, textoFormaPagoFinal, TEXTO_ESTADO_DEUDA } from "@/lib/deud
 import { fecha, fechaDia, fechaHora, MESES, numeroFactura, rangoDias, rangoPeriodo } from "@/lib/formato";
 import { textoMedioPago, textoMedioPagoGasto } from "@/lib/pagos";
 import { movimientosCaja } from "./caja";
+import { resumenesPagosCredito } from "./creditos";
 import { deudasParaReporte, pagosDeudasParaReporte } from "./deudas";
 import { ventasPorCategoria, type VentasPorCategoria } from "./dashboard";
 import { obtenerEstadisticas } from "./estadisticas";
@@ -113,12 +114,13 @@ async function obtenerCartera(localId?: string) {
         creadoEn: facturas.creadoEn,
         identificacion: facturas.clienteIdentificacion,
         cliente: facturas.clienteNombre,
+        empresa: facturas.clienteEmpresa,
         telefono: facturas.clienteTelefono,
         direccion: facturas.clienteDireccion,
         sector: facturas.clienteSector,
         vendedor: facturas.vendedorNombre,
         total: facturas.total,
-        saldo: facturas.saldo,
+        completadaEn: facturas.completadaEn,
       })
       .from(facturas)
       .innerJoin(locales, eq(facturas.localId, locales.id))
@@ -142,14 +144,19 @@ async function obtenerCartera(localId?: string) {
     cuotasPorFactura.set(c.facturaId, lista);
   }
 
+  // Abonado y saldo con la fuente única (abonos válidos), no con el saldo guardado
+  const pagos = await resumenesPagosCredito(creditos);
+
   return creditos
-    .map((f) => {
+    .map(({ completadaEn: _completada, ...f }) => {
       const pendientes = cuotasPorFactura.get(f.id) ?? []; // ya vienen ordenadas por fecha
       const vencidas = pendientes.filter((c) => c.fechaVencimiento < ahora);
       const proxima = pendientes.find((c) => c.fechaVencimiento >= ahora);
+      const resumen = pagos.get(f.id)!;
       return {
         ...f,
-        abonado: f.total - f.saldo,
+        abonado: resumen.totalAbonado,
+        saldo: resumen.saldoPendiente,
         cuotasVencidas: vencidas.length,
         valorVencido: sumarCampo(vencidas, (c) => c.pendiente),
         diasAtraso: vencidas[0] ? Math.floor((ahora.getTime() - vencidas[0].fechaVencimiento.getTime()) / UN_DIA) : 0,
@@ -172,6 +179,7 @@ function hojaCartera(libro: ExcelJS.Workbook, cartera: FilaCartera[], conLocal: 
     { header: "Fecha venta", key: "fechaVenta", width: 13 },
     { header: "Identificación", key: "identificacion", width: 16 },
     { header: "Cliente", key: "cliente", width: 28 },
+    { header: "Empresa", key: "empresa", width: 24 },
     { header: "Teléfono", key: "telefono", width: 15 },
     { header: "Dirección", key: "direccion", width: 26 },
     { header: "Sector", key: "sector", width: 18 },
@@ -263,6 +271,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
         nota: abonos.nota,
         numero: facturas.numero,
         cliente: facturas.clienteNombre,
+        empresa: facturas.clienteEmpresa,
         identificacion: facturas.clienteIdentificacion,
       })
       .from(abonos)
@@ -368,6 +377,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
     { header: "Estado", key: "estado", width: 13 },
     { header: "Identificación", key: "identificacion", width: 16 },
     { header: "Cliente", key: "cliente", width: 28 },
+    { header: "Empresa", key: "empresa", width: 24 },
     { header: "Teléfono", key: "telefono", width: 15 },
     { header: "Sector", key: "sector", width: 18 },
     { header: "Vendedor", key: "vendedor", width: 22 },
@@ -380,6 +390,9 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
     { header: "Efectivo", key: "valorEfectivo", width: 15, style: { numFmt: FORMATO_PESOS } },
     { header: "Transferencia", key: "valorTransferencia", width: 15, style: { numFmt: FORMATO_PESOS } },
   ];
+  // Saldo de cada crédito con la fuente única (abonos válidos); en contado es 0
+  const pagosFacturas = await resumenesPagosCredito(listaFacturas.filter((f) => f.tipo === "CREDITO"));
+  const saldoDe = (f: (typeof listaFacturas)[number]) => pagosFacturas.get(f.id)?.saldoPendiente ?? 0;
   hojaFacturas.addRows(
     listaFacturas.map((f) => ({
       numero: numeroFactura(f.numero),
@@ -388,6 +401,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       estado: f.estado === "COMPLETADA" ? "Completada" : "Pendiente",
       identificacion: f.clienteIdentificacion,
       cliente: f.clienteNombre,
+      empresa: f.clienteEmpresa ?? "",
       telefono: f.clienteTelefono,
       sector: f.clienteSector,
       vendedor: f.vendedorNombre,
@@ -395,7 +409,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       adicional: f.adicional,
       descuento: f.descuento,
       total: f.total,
-      saldo: f.saldo,
+      saldo: saldoDe(f),
       // En el crédito el medio de pago se registra en cada abono (ver la hoja "Abonos")
       medioPago: f.medioPago ? textoMedioPago(f.medioPago) : "A crédito",
       valorEfectivo: f.valorEfectivo,
@@ -410,7 +424,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       adicional: sumarCampo(listaFacturas, (f) => f.adicional),
       descuento: sumarCampo(listaFacturas, (f) => f.descuento),
       total: sumarCampo(listaFacturas, (f) => f.total),
-      saldo: sumarCampo(listaFacturas, (f) => f.saldo),
+      saldo: sumarCampo(listaFacturas, saldoDe),
     });
   }
 
@@ -436,6 +450,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
     { header: "N° factura", key: "numero", width: 12 },
     { header: "Identificación", key: "identificacion", width: 16 },
     { header: "Cliente", key: "cliente", width: 28 },
+    { header: "Empresa", key: "empresa", width: 24 },
     { header: "Valor", key: "valor", width: 16, style: { numFmt: FORMATO_PESOS } },
     { header: "Medio de pago", key: "medioPago", width: 16 },
     { header: "Efectivo", key: "valorEfectivo", width: 15, style: { numFmt: FORMATO_PESOS } },
@@ -448,6 +463,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       fecha: fechaHora(a.creadoEn),
       numero: numeroFactura(a.numero),
       medioPago: textoMedioPago(a.medioPago),
+      empresa: a.empresa ?? "",
       nota: a.nota ?? "",
     })),
   );

@@ -1,9 +1,10 @@
 /**
  * Historial de créditos.
  * - Buscar por IDENTIFICACIÓN del cliente.
- * - Abonar al crédito (se aplica a las cuotas en orden). Al guardar se abre el comprobante del abono
- *   para enviarlo al cliente (WhatsApp, imagen, PDF o impresión).
- * - "Cuotas y abonos": cada abono tiene «Ver comprobante» para volver a compartirlo.
+ * - Abonar al crédito (se aplica a las cuotas en orden). Al guardar se abre la FACTURA ACTUALIZADA
+ *   (pedida de nuevo al servidor) con el recuadro «Abono de hoy», lista para enviarla al cliente
+ *   (WhatsApp, imagen, PDF o impresión). Es la única pantalla al abonar.
+ * - "Cuotas y abonos": cada abono tiene «Ver comprobante» (la factura con ese abono destacado).
  * - Cuando el saldo llega a 0: pasa de "Pendiente" a "Completado" y aparece en el historial de ventas completadas.
  * - Ver y cambiar las fechas de cobro de las cuotas pendientes.
  * - "Eliminar venta": anula el crédito (con motivo), devuelve los productos y anula sus abonos.
@@ -12,7 +13,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { ListaAbonos, ModalComprobanteAbono } from "@/components/creditos/ComprobanteAbono";
+import { ListaAbonos } from "@/components/creditos/ListaAbonos";
 import { ConfirmarAnulacion } from "@/components/facturacion/ConfirmarAnulacion";
 import { DetalleFactura } from "@/components/facturacion/DetalleFactura";
 import { SelectorMedioPago } from "@/components/facturacion/MedioPago";
@@ -26,7 +27,7 @@ import { avisarCambioNotificaciones } from "@/hooks/useNotificaciones";
 import { aInputFechaHora, fechaHora, numeroFactura, pesos } from "@/lib/formato";
 import { api } from "@/lib/http";
 import { calcularPago } from "@/lib/pagos";
-import type { ComprobanteAbono, FacturaDetalle, MedioPago } from "@/tipos";
+import type { FacturaDetalle, MedioPago } from "@/tipos";
 
 interface Credito {
   id: string;
@@ -35,8 +36,12 @@ interface Credito {
   clienteNombre: string;
   clienteIdentificacion: string;
   clienteTelefono: string;
+  clienteEmpresa: string | null;
   total: number;
+  /** Calculado por el servidor con los abonos válidos (resumenPagosCredito). */
   saldo: number;
+  totalAbonado: number;
+  cantidadAbonos: number;
   creadoEn: string;
   completadaEn: string | null;
   totalCuotas: number;
@@ -52,8 +57,8 @@ export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }
   const [cuotasDe, setCuotasDe] = useState<string | null>(null);
   const [detalleId, setDetalleId] = useState<string | null>(null);
   const [anularId, setAnularId] = useState<string | null>(null);
-  /** Comprobante del abono recién registrado (abre la ventana «¡Abono registrado!»). */
-  const [abonoRegistrado, setAbonoRegistrado] = useState<ComprobanteAbono | null>(null);
+  /** Abono recién registrado: abre la factura actualizada en la ventana «¡Abono registrado!». */
+  const [abonoRegistrado, setAbonoRegistrado] = useState<{ facturaId: string; abonoId: string } | null>(null);
 
   const consulta = useConsulta<{ creditos: Credito[] }>(
     `/api/creditos${buscada ? `?q=${encodeURIComponent(buscada)}` : ""}`,
@@ -117,14 +122,15 @@ export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }
       ) : (
         <ul className="grid gap-4 lg:grid-cols-2">
           {creditos.map((c) => {
-            const pagado = c.total - c.saldo;
+            const pagado = c.totalAbonado;
             const porcentaje = Math.round((pagado / c.total) * 100);
             return (
               <li key={c.id}>
                 <Tarjeta className={`h-full ${c.estado === "PENDIENTE" && vencida(c.proximaCuota) ? "border-peligro-700" : ""}`}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-2xl font-bold">{c.clienteNombre}</h3>
+                      <h3 className="text-2xl font-bold break-words">{c.clienteNombre}</h3>
+                      {c.clienteEmpresa && <p className="text-base break-words text-texto-suave">Empresa: {c.clienteEmpresa}</p>}
                       <p className="text-base text-texto-suave">
                         C.C. {c.clienteIdentificacion} · Tel. {c.clienteTelefono}
                       </p>
@@ -195,18 +201,19 @@ export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }
         <ModalAbono
           facturaId={abonando}
           onCerrar={() => setAbonando(null)}
-          onListo={(abono) => {
-            // En vez del aviso flotante se abre el comprobante, listo para enviarlo al cliente
+          onListo={(abonoId) => {
+            // En vez del aviso flotante se abre la factura actualizada, lista para enviarla al cliente
+            setAbonoRegistrado({ facturaId: abonando, abonoId });
             setAbonando(null);
-            setAbonoRegistrado(abono);
             avisarCambioNotificaciones();
             cargar();
           }}
         />
       )}
-      <ModalComprobanteAbono
-        abono={abonoRegistrado}
-        titulo={abonoRegistrado?.saldo === 0 ? "¡Abono registrado! Crédito pagado" : "¡Abono registrado!"}
+      <DetalleFactura
+        facturaId={abonoRegistrado?.facturaId ?? null}
+        abonoDestacadoId={abonoRegistrado?.abonoId}
+        abonoRecienRegistrado
         onCerrar={() => setAbonoRegistrado(null)}
       />
       {cuotasDe && <ModalCuotas facturaId={cuotasDe} onCerrar={() => setCuotasDe(null)} onCambio={cargar} />}
@@ -225,7 +232,7 @@ export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }
 
 /* --------------------------------- Abonar --------------------------------- */
 
-function ModalAbono({ facturaId, onCerrar, onListo }: { facturaId: string; onCerrar: () => void; onListo: (abono: ComprobanteAbono) => void }) {
+function ModalAbono({ facturaId, onCerrar, onListo }: { facturaId: string; onCerrar: () => void; onListo: (abonoId: string) => void }) {
   const consulta = useConsulta<{ factura: FacturaDetalle }>(`/api/facturas/${facturaId}`);
   const factura = consulta.datos?.factura ?? null;
   const [valor, setValor] = useState(0);
@@ -252,7 +259,7 @@ function ModalAbono({ facturaId, onCerrar, onListo }: { facturaId: string; onCer
     setCargando(true);
     setError("");
     try {
-      const { abono } = await api<{ factura: FacturaDetalle; abono: ComprobanteAbono }>(`/api/creditos/${facturaId}/abonos`, {
+      const { abonoId } = await api<{ abonoId: string }>(`/api/creditos/${facturaId}/abonos`, {
         method: "POST",
         json: {
           valor,
@@ -262,7 +269,7 @@ function ModalAbono({ facturaId, onCerrar, onListo }: { facturaId: string; onCer
           ...(medioPago === "MIXTO" ? { valorTransferencia: transferencia, valorEfectivo: valor - transferencia } : {}),
         },
       });
-      onListo(abono);
+      onListo(abonoId);
     } catch (err) {
       setError((err as Error).message);
       setCargando(false);
@@ -416,8 +423,8 @@ function ModalCuotas({ facturaId, onCerrar, onCambio }: { facturaId: string; onC
           </section>
         </div>
       )}
-      {/* Comprobante de un abono ya registrado (para volver a compartirlo) */}
-      <ModalComprobanteAbono abonoId={comprobanteId} onCerrar={() => setComprobanteId(null)} />
+      {/* Factura con ese abono destacado (para volver a compartirlo) */}
+      <DetalleFactura facturaId={comprobanteId ? facturaId : null} abonoDestacadoId={comprobanteId} onCerrar={() => setComprobanteId(null)} />
     </Modal>
   );
 }

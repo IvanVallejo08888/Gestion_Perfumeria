@@ -20,4 +20,18 @@ describe("clienteSchema", () => {
     const m = mensajes({ identificacion: "12345", nombre: "Ana", telefono: "3001234567", direccion: "x".repeat(161), sector: "Centro" });
     assert.equal(m.direccion, "La dirección es demasiado larga.");
   });
+
+  it("empresa opcional: vacía o con solo espacios se guarda como null", () => {
+    const base = { identificacion: "12345", nombre: "Ana", telefono: "3001234567", direccion: "Calle 1", sector: "Centro" };
+    assert.equal(clienteSchema.parse(base).empresa, null);
+    assert.equal(clienteSchema.parse({ ...base, empresa: "" }).empresa, null);
+    assert.equal(clienteSchema.parse({ ...base, empresa: "   " }).empresa, null);
+    assert.equal(clienteSchema.parse({ ...base, empresa: null }).empresa, null);
+    assert.equal(clienteSchema.parse({ ...base, empresa: "  Almacenes Éxito " }).empresa, "Almacenes Éxito");
+  });
+  it("empresa: máximo 120 caracteres", () => {
+    const base = { identificacion: "12345", nombre: "Ana", telefono: "3001234567", direccion: "Calle 1", sector: "Centro" };
+    assert.equal(clienteSchema.safeParse({ ...base, empresa: "x".repeat(120) }).success, true);
+    assert.equal(mensajes({ ...base, empresa: "x".repeat(121) }).empresa, "El nombre de la empresa es demasiado largo.");
+  });
 });

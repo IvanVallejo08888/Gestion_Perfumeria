@@ -54,6 +54,8 @@ const esquemaBorrador = z.object({
     telefono: z.string(),
     direccion: z.string(),
     sector: z.string(),
+    // Opcional: los borradores guardados antes de existir el campo no lo traen
+    empresa: z.string().nullable().optional(),
   }),
   lineas: z.array(
     z.object({
@@ -94,7 +96,7 @@ export function leerBorrador(texto: string | null, ahora = Date.now()): Borrador
 
 /** Un borrador sin cliente, sin productos y sin notas no vale la pena guardarlo. */
 export function borradorVacio(b: Pick<BorradorFactura, "cliente" | "lineas" | "notas">): boolean {
-  return b.lineas.length === 0 && !b.notas.trim() && Object.values(b.cliente).every((v) => !v.trim());
+  return b.lineas.length === 0 && !b.notas.trim() && Object.values(b.cliente).every((v) => !(v ?? "").trim());
 }
 
 /**

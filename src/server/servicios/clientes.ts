@@ -33,6 +33,7 @@ const COLUMNAS_CLIENTE = {
   telefono: clientes.telefono,
   direccion: clientes.direccion,
   sector: clientes.sector,
+  empresa: clientes.empresa,
 };
 
 const POR_PAGINA = 10;
@@ -133,6 +134,8 @@ export async function listarClientes(localId: string, q: string | undefined, pag
     opciones.push(and(...b.palabras.map((p) => ilike(clientes.nombreBusqueda, `%${escaparLike(p)}%`)))!);
     // Todo junto: "carlosruiz" encuentra a "Carlos Ruiz"
     opciones.push(ilike(clientes.nombreCompacto, `%${escaparLike(b.compacto)}%`));
+    // Por empresa, con la misma normalización: "almacenes exito" encuentra "Almacenes Éxito"
+    opciones.push(and(...b.palabras.map((p) => ilike(clientes.empresaBusqueda, `%${escaparLike(p)}%`)))!);
   }
   const hayBusqueda = b.digitos.length > 0 || b.palabras.length > 0;
   const filtro = hayBusqueda ? and(delLocal, or(...opciones, ...(exacta ? [exacta] : []))) : delLocal;
@@ -208,6 +211,7 @@ async function paginar(
             nombre: clientes.nombre,
             telefono: clientes.telefono,
             sector: clientes.sector,
+            empresa: clientes.empresa,
             compras: sql<number>`coalesce(${totales.compras}, 0)`.mapWith(Number),
             totalComprado: sql<number>`coalesce(${totales.totalComprado}, 0)`.mapWith(Number),
             saldoPendiente: sql<number>`coalesce(${totales.saldoPendiente}, 0)`.mapWith(Number),
@@ -237,6 +241,7 @@ export async function obtenerCliente(localId: string, id: string): Promise<Clien
     telefono: cliente.telefono,
     direccion: cliente.direccion,
     sector: cliente.sector,
+    empresa: cliente.empresa,
     creadoEn: cliente.creadoEn.toISOString(),
   };
 }
@@ -319,7 +324,7 @@ export async function facturasDelCliente(
  */
 export async function editarCliente(localId: string, id: string, entrada: ClienteDatos): Promise<ClienteDetalle> {
   // La cédula se guarda solo con dígitos (igual que al facturar)
-  const datos = { ...entrada, identificacion: normalizarIdentificacion(entrada.identificacion) };
+  const datos = { ...entrada, identificacion: normalizarIdentificacion(entrada.identificacion), empresa: entrada.empresa?.trim() || null };
   const actual = await obtenerCliente(localId, id);
 
   // La cédula no puede repetirse dentro del mismo local
@@ -341,7 +346,7 @@ export async function editarCliente(localId: string, id: string, entrada: Client
 
   await db
     .update(clientes)
-    .set({ ...datos, ...camposBusquedaCliente(datos.nombre, datos.telefono), actualizadoEn: new Date() })
+    .set({ ...datos, ...camposBusquedaCliente(datos.nombre, datos.telefono, datos.empresa), actualizadoEn: new Date() })
     .where(and(eq(clientes.id, id), eq(clientes.localId, localId)));
 
   return obtenerCliente(localId, id);

@@ -98,7 +98,7 @@ export function ListaClientes() {
           autoComplete="off"
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
-          ayuda="No importan las tildes, las mayúsculas ni los espacios."
+          ayuda="Nombre, cédula, teléfono o empresa. No importan las tildes, las mayúsculas ni los espacios."
         />
       </Tarjeta>
 
@@ -151,6 +151,7 @@ export function ListaClientes() {
                     <h3 className="text-xl font-bold break-words text-acento underline-offset-4">{c.nombre}</h3>
                     {c.saldoPendiente > 0 && <Insignia tono="alerta">Debe {pesos(c.saldoPendiente)}</Insignia>}
                   </div>
+                  {c.empresa && <p className="text-base break-words text-texto-suave">Empresa: {c.empresa}</p>}
                   <p className="text-base text-texto-suave">
                     C.C. {c.identificacion} · Tel. {c.telefono}
                   </p>

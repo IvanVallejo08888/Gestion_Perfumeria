@@ -240,6 +240,8 @@ export const clienteSchema = z.object({
   telefono: telefonoSchema,
   direccion: texto("La dirección", 160, "f"),
   sector: texto("El sector", 80),
+  // Opcional: vacío (o solo espacios) se guarda como null, nunca como texto vacío
+  empresa: textoOpcional("El nombre de la empresa", 120),
 });
 
 /* --------------------------------- Facturas -------------------------------- */

@@ -107,6 +107,13 @@ export function DetalleCliente({
                 <dt className="inline font-bold">Sector: </dt>
                 <dd className="inline">{cliente.sector}</dd>
               </div>
+              {/* Solo si tiene empresa: si no, no aparece ni la etiqueta */}
+              {cliente.empresa && (
+                <div className="break-words">
+                  <dt className="inline font-bold">Empresa: </dt>
+                  <dd className="inline">{cliente.empresa}</dd>
+                </div>
+              )}
             </dl>
           </div>
           <div className="flex flex-col gap-2 sm:items-end">
@@ -234,6 +241,7 @@ function EditarCliente({ cliente, onCerrar, onGuardado }: { cliente: ClienteDeta
     telefono: cliente.telefono,
     direccion: cliente.direccion,
     sector: cliente.sector,
+    empresa: cliente.empresa ?? "",
   });
   const [errores, setErrores] = useState<Partial<Record<keyof ClienteDatos, string>>>({});
   const [errorGeneral, setErrorGeneral] = useState("");
@@ -319,6 +327,16 @@ function EditarCliente({ cliente, onCerrar, onGuardado }: { cliente: ClienteDeta
             onChange={(e) => cambiar("direccion", e.target.value)}
             error={errores.direccion}
             obligatorio
+            autoComplete="off"
+          />
+          <Campo
+            className="md:col-span-2"
+            etiqueta="Empresa (opcional)"
+            maxLength={120}
+            value={form.empresa ?? ""}
+            onChange={(e) => cambiar("empresa", e.target.value)}
+            error={errores.empresa}
+            ayuda="Donde trabaja el cliente, si aplica. Déjalo vacío si no tiene."
             autoComplete="off"
           />
         </div>

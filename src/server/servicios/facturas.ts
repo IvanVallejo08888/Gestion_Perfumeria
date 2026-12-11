@@ -19,7 +19,8 @@ import { abonos, clientes, cuotas, facturaItems, facturas, locales, marcas, prod
 import { ApiError, type VendedorSesion } from "@/lib/api";
 import { revisarValoresCuotas } from "@/lib/cuotas";
 import { camposBusquedaCliente, escaparLike, normalizarTexto, soloDigitos } from "@/lib/formato";
-import type { ClienteDatos, FacturaDetalle, FacturaResumen, MedioPago, ResultadoAnulacion } from "@/tipos";
+import { resumenPagosCredito } from "@/lib/pagos-credito";
+import type { AbonoDetalle, ClienteDatos, FacturaDetalle, FacturaResumen, MedioPago, ResultadoAnulacion } from "@/tipos";
 import { registrarMovimientos } from "./movimientos";
 import { resolverPago } from "./pagos";
 
@@ -55,10 +56,11 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
     // crear el mismo cliente dos veces por puntos o espacios. Un cliente copiado de otro local entra
     // aquí como cliente nuevo de este local (no se mezclan historiales).
     const identificacion = soloDigitos(datos.cliente.identificacion);
-    const busqueda = camposBusquedaCliente(datos.cliente.nombre, datos.cliente.telefono);
+    const empresa = datos.cliente.empresa?.trim() || null;
+    const busqueda = camposBusquedaCliente(datos.cliente.nombre, datos.cliente.telefono, empresa);
     const [cliente] = await tx
       .insert(clientes)
-      .values({ localId, ...datos.cliente, identificacion, ...busqueda })
+      .values({ localId, ...datos.cliente, identificacion, empresa, ...busqueda })
       .onConflictDoUpdate({
         target: [clientes.localId, clientes.identificacion],
         set: {
@@ -66,6 +68,8 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
           telefono: datos.cliente.telefono,
           direccion: datos.cliente.direccion,
           sector: datos.cliente.sector,
+          // Lo que quedó en el formulario: si la vendedora borró la empresa, queda sin empresa (null)
+          empresa,
           ...busqueda,
           actualizadoEn: new Date(),
         },
@@ -162,6 +166,7 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
         clienteTelefono: cliente.telefono,
         clienteDireccion: cliente.direccion,
         clienteSector: cliente.sector,
+        clienteEmpresa: cliente.empresa,
         subtotal,
         adicional: datos.adicional,
         descuento: datos.descuento,
@@ -289,6 +294,7 @@ export const COLUMNAS_RESUMEN = {
   estado: facturas.estado,
   clienteNombre: facturas.clienteNombre,
   clienteIdentificacion: facturas.clienteIdentificacion,
+  clienteEmpresa: facturas.clienteEmpresa,
   total: facturas.total,
   saldo: facturas.saldo,
   medioPago: facturas.medioPago,
@@ -309,13 +315,30 @@ export async function obtenerFactura(localId: string, id: string): Promise<Factu
       local: { columns: { nombre: true, direccion: true, telefono: true } },
       items: true,
       cuotas: { orderBy: asc(cuotas.numero) },
-      abonos: { orderBy: desc(abonos.creadoEn) },
+      abonos: { orderBy: [desc(abonos.creadoEn), desc(abonos.id)], with: { usuario: { columns: { nombre: true } } } },
     },
   });
   if (!f) throw new ApiError(404, "La factura no existe.");
 
+  const listaAbonos: AbonoDetalle[] = f.abonos.map((a) => ({
+    id: a.id,
+    valor: a.valor,
+    medioPago: a.medioPago,
+    valorEfectivo: a.valorEfectivo,
+    valorTransferencia: a.valorTransferencia,
+    nota: a.nota,
+    creadoEn: a.creadoEn.toISOString(),
+    anulado: a.anulado,
+    recibidoPor: a.usuario?.nombre ?? null,
+  }));
+  // Fuente única de lo abonado y del saldo (solo créditos); se calcula con los abonos, no con el saldo guardado
+  const pagos =
+    f.tipo === "CREDITO" ? resumenPagosCredito({ total: f.total, completadaEn: f.completadaEn?.toISOString() ?? null }, listaAbonos) : null;
+
   return {
     ...serializarResumen(f),
+    // En un crédito, el saldo que se muestra es el calculado (igual al guardado si todo está al día)
+    saldo: pagos ? pagos.saldoPendiente : f.saldo,
     clienteTelefono: f.clienteTelefono,
     clienteDireccion: f.clienteDireccion,
     clienteSector: f.clienteSector,
@@ -348,15 +371,8 @@ export async function obtenerFactura(localId: string, id: string): Promise<Factu
       estado: c.estado,
       pagadaEn: c.pagadaEn?.toISOString() ?? null,
     })),
-    abonos: f.abonos.map((a) => ({
-      id: a.id,
-      valor: a.valor,
-      medioPago: a.medioPago,
-      valorEfectivo: a.valorEfectivo,
-      valorTransferencia: a.valorTransferencia,
-      nota: a.nota,
-      creadoEn: a.creadoEn.toISOString(),
-    })),
+    abonos: listaAbonos,
+    pagos,
   };
 }
 
@@ -367,6 +383,7 @@ export function serializarResumen(f: {
   estado: "PENDIENTE" | "COMPLETADA";
   clienteNombre: string;
   clienteIdentificacion: string;
+  clienteEmpresa: string | null;
   total: number;
   saldo: number;
   medioPago: MedioPago | null;
@@ -386,6 +403,7 @@ export function serializarResumen(f: {
     estado: f.estado,
     clienteNombre: f.clienteNombre,
     clienteIdentificacion: f.clienteIdentificacion,
+    clienteEmpresa: f.clienteEmpresa,
     total: f.total,
     saldo: f.saldo,
     medioPago: f.medioPago,
