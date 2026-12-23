@@ -7,6 +7,7 @@
  * de verdad (y el servidor vuelve a calcular todo al registrar).
  */
 import { z } from "zod";
+import { diaYaPaso } from "./cuotas";
 import { pesos } from "./formato";
 import type { ClienteDatos, MedioPago, ProductoVenta, TipoFactura } from "@/tipos";
 
@@ -20,8 +21,7 @@ export interface LineaBorrador {
 
 export interface CuotasBorrador {
   cantidad: number;
-  frecuencia: "semanal" | "quincenal" | "mensual";
-  primera: string;
+  /** Fecha de cada cuota ("AAAA-MM-DDT10:00"; la persona elige solo el día). */
   fechas: string[];
   /** Valor de cada cuota (0 = sin escribir) */
   valores: number[];
@@ -71,8 +71,7 @@ const esquemaBorrador = z.object({
   cuotas: z
     .object({
       cantidad: z.number().int().min(1),
-      frecuencia: z.enum(["semanal", "quincenal", "mensual"]),
-      primera: z.string(),
+      // Borradores anteriores traían además «frecuencia» y «primera»: Zod las descarta al leer
       fechas: z.array(z.string()),
       // Borradores anteriores no traían valores: quedan vacíos y en modo manual
       valores: z.array(entero).default([]),
@@ -137,14 +136,10 @@ export function reconciliarLineas(
   return { lineas: resultado, cambios };
 }
 
-/** Las cuotas guardadas solo sirven si todas sus fechas siguen siendo futuras. */
+/** Las cuotas guardadas solo sirven si el día de todas sus fechas no ha pasado (hoy todavía cuenta). */
 export function cuotasVigentes(cuotas: CuotasBorrador | null, ahora = Date.now()): CuotasBorrador | null {
   if (!cuotas || cuotas.fechas.length === 0) return null;
-  const validas = cuotas.fechas.every((f) => {
-    const t = new Date(f).getTime();
-    return !Number.isNaN(t) && t > ahora;
-  });
-  if (!validas) return null;
+  if (cuotas.fechas.some((f) => diaYaPaso(f, ahora))) return null;
   // Un valor por cuota (los que falten quedan en 0 para que la vendedora los escriba)
   const valores = Array.from({ length: cuotas.fechas.length }, (_, i) => cuotas.valores?.[i] ?? 0);
   return { ...cuotas, cantidad: cuotas.fechas.length, valores, automatico: cuotas.automatico ?? false };

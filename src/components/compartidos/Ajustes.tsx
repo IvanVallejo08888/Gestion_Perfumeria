@@ -18,6 +18,7 @@ import { Confirmar } from "@/components/ui/Modal";
 import { EncabezadoPagina, Mensaje, Tarjeta } from "@/components/ui/Basicos";
 import { NIVELES_TEXTO, useTamanoTexto, useTema, type PreferenciaTema } from "@/hooks/usePreferencias";
 import { cerrarSesion } from "@/lib/cerrar-sesion";
+import { PROGRAMADORES, type Programador } from "@/lib/contacto-soporte";
 import { asuntoSoporte, enlaceCorreoSoporte, enlaceWhatsAppSoporte, mensajeSoporte } from "@/lib/soporte";
 import { PANTALLAS_QUEJA, quejaSchema, TIPOS_QUEJA, type Queja } from "@/lib/validaciones";
 
@@ -26,10 +27,6 @@ interface UsuarioAjustes {
   rol: "ADMIN" | "VENDEDOR";
   localNombre: string | null;
 }
-
-// Next.js las incrusta al compilar: si faltan en .env, el botón queda deshabilitado con su explicación
-const SOPORTE_WHATSAPP = process.env.NEXT_PUBLIC_SOPORTE_WHATSAPP;
-const SOPORTE_CORREO = process.env.NEXT_PUBLIC_SOPORTE_CORREO;
 
 const OPCIONES_TEMA: { valor: PreferenciaTema; texto: string }[] = [
   { valor: "claro", texto: "Claro" },
@@ -126,15 +123,18 @@ function Apariencia() {
 
 type Errores = Partial<Record<keyof Queja, string>>;
 
+const tieneWhatsApp = (p: Programador) => enlaceWhatsAppSoporte(p.whatsapp, "") !== null;
+const tieneCorreo = (p: Programador) => enlaceCorreoSoporte(p.correo, "", "") !== null;
+
 function FormularioQueja({ usuario }: { usuario: UsuarioAjustes }) {
   const [tipo, setTipo] = useState<Queja["tipo"]>("ERROR");
   const [pantalla, setPantalla] = useState("");
   const [descripcion, setDescripcion] = useState("");
   const [errores, setErrores] = useState<Errores>({});
 
-  // Sin datos del desarrollador no hay a dónde enviar: se avisa en vez de fallar al tocar el botón
-  const hayWhatsApp = enlaceWhatsAppSoporte(SOPORTE_WHATSAPP, "") !== null;
-  const hayCorreo = enlaceCorreoSoporte(SOPORTE_CORREO, "", "") !== null;
+  // Los datos de los programadores se escriben en src/lib/contacto-soporte.ts.
+  // Si un dato falta o no es válido, su botón queda deshabilitado y se avisa (en vez de fallar al tocarlo).
+  const hayAlgunContacto = PROGRAMADORES.some((p) => tieneWhatsApp(p) || tieneCorreo(p));
 
   /** Valida y devuelve la queja lista, o null (y muestra los errores). */
   function validar(): Queja | null {
@@ -164,15 +164,15 @@ function FormularioQueja({ usuario }: { usuario: UsuarioAjustes }) {
     });
   }
 
-  function enviarWhatsApp() {
+  function enviarWhatsApp(programador: Programador) {
     const queja = validar();
-    const enlace = queja && enlaceWhatsAppSoporte(SOPORTE_WHATSAPP, mensaje(queja));
+    const enlace = queja && enlaceWhatsAppSoporte(programador.whatsapp, mensaje(queja));
     if (enlace) window.open(enlace, "_blank", "noopener");
   }
 
-  function enviarCorreo() {
+  function enviarCorreo(programador: Programador) {
     const queja = validar();
-    const enlace = queja && enlaceCorreoSoporte(SOPORTE_CORREO, asuntoSoporte(queja), mensaje(queja));
+    const enlace = queja && enlaceCorreoSoporte(programador.correo, asuntoSoporte(queja), mensaje(queja));
     if (enlace) window.location.href = enlace;
   }
 
@@ -214,23 +214,41 @@ function FormularioQueja({ usuario }: { usuario: UsuarioAjustes }) {
           maxLength={1000}
         />
 
-        {(!hayWhatsApp || !hayCorreo) && (
-          <Mensaje tono="alerta">
-            {!hayWhatsApp && !hayCorreo
-              ? "Aún no están configurados los datos de contacto del desarrollador. Pídele al administrador que los agregue."
-              : !hayWhatsApp
-                ? "El envío por WhatsApp aún no está configurado: usa el correo."
-                : "El envío por correo aún no está configurado: usa WhatsApp."}
-          </Mensaje>
-        )}
-
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <Boton variante="exito" icono="mensaje" onClick={enviarWhatsApp} disabled={!hayWhatsApp}>
-            Enviar por WhatsApp
-          </Boton>
-          <Boton variante="secundario" icono="compartir" onClick={enviarCorreo} disabled={!hayCorreo}>
-            Enviar por correo
-          </Boton>
+        <div>
+          <p className="mb-1 text-lg font-bold text-texto">Contacto de los programadores</p>
+          <p className="mb-3 text-base text-texto-suave">Escribe tu mensaje arriba y elige a quién enviarlo.</p>
+          {!hayAlgunContacto && (
+            <div className="mb-3">
+              <Mensaje tono="alerta">
+                Aún no están configurados los datos de contacto de los programadores. Pídele al administrador que los agregue.
+              </Mensaje>
+            </div>
+          )}
+          <ul className="space-y-3">
+            {PROGRAMADORES.map((p, i) => (
+              <li key={i} className="rounded-xl border-2 border-linea bg-superficie p-4">
+                <p className="text-lg font-bold text-texto">{p.nombre}</p>
+                <dl className="mb-3 mt-1 space-y-0.5 text-lg text-texto-suave">
+                  <div>
+                    <dt className="inline font-bold">WhatsApp: </dt>
+                    <dd className="inline break-all">{tieneWhatsApp(p) ? p.whatsapp : "Sin configurar"}</dd>
+                  </div>
+                  <div>
+                    <dt className="inline font-bold">Correo: </dt>
+                    <dd className="inline break-all">{tieneCorreo(p) ? p.correo : "Sin configurar"}</dd>
+                  </div>
+                </dl>
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <Boton variante="exito" icono="mensaje" onClick={() => enviarWhatsApp(p)} disabled={!tieneWhatsApp(p)}>
+                    Enviar por WhatsApp
+                  </Boton>
+                  <Boton variante="secundario" icono="compartir" onClick={() => enviarCorreo(p)} disabled={!tieneCorreo(p)}>
+                    Enviar por correo
+                  </Boton>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       </form>
     </Tarjeta>

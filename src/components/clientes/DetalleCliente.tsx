@@ -96,11 +96,11 @@ export function DetalleCliente({
                 <dd className="inline">{cliente.identificacion}</dd>
               </div>
               <div>
-                <dt className="inline font-bold">Teléfono: </dt>
+                <dt className="inline font-bold">Celular: </dt>
                 <dd className="inline">{cliente.telefono}</dd>
               </div>
               <div className="break-words">
-                <dt className="inline font-bold">Dirección: </dt>
+                <dt className="inline font-bold">Dirección de residencia: </dt>
                 <dd className="inline">{cliente.direccion}</dd>
               </div>
               <div>
@@ -295,7 +295,7 @@ function EditarCliente({ cliente, onCerrar, onGuardado }: { cliente: ClienteDeta
             autoComplete="off"
           />
           <Campo
-            etiqueta="Teléfono"
+            etiqueta="Número de celular"
             type="tel"
             inputMode="tel"
             value={form.telefono}
@@ -314,7 +314,7 @@ function EditarCliente({ cliente, onCerrar, onGuardado }: { cliente: ClienteDeta
           </Selector>
           <Campo
             className="md:col-span-2"
-            etiqueta="Dirección completa (con barrio)"
+            etiqueta="Dirección de residencia"
             value={form.direccion}
             onChange={(e) => cambiar("direccion", e.target.value)}
             error={errores.direccion}

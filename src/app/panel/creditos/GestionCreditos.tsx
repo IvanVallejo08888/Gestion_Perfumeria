@@ -126,7 +126,7 @@ export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }
                     <div>
                       <h3 className="text-2xl font-bold">{c.clienteNombre}</h3>
                       <p className="text-base text-texto-suave">
-                        C.C. {c.clienteIdentificacion} · Tel. {c.clienteTelefono}
+                        C.C. {c.clienteIdentificacion} · Cel. {c.clienteTelefono}
                       </p>
                       <p className="text-base text-texto-suave">
                         Factura N° {numeroFactura(c.numero)} · {fechaHora(c.creadoEn)}

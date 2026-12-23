@@ -56,7 +56,7 @@ npm run start
 | `npm run build` / `npm start` | Compilar y ejecutar en producción |
 | `npm run typecheck` | Revisar errores de TypeScript |
 | `npm test` | Pruebas unitarias (búsqueda de productos y clientes, teléfonos, paginación, medios de pago, mensaje de WhatsApp, deudas y caja del día) |
-| `npm run iconos` | Regenerar los íconos de la PWA desde `src/app/icon.svg` |
+| `npm run iconos` | Regenerar los íconos de la PWA desde `scripts/assets/logo-allure.jpeg` |
 | `npm run db:migrate` | Aplicar migraciones pendientes |
 | `npm run db:generate` | Crear una migración nueva tras editar `src/db/schema.ts` |
 | `npm run db:seed` | Crear el administrador (si no existe) |
@@ -93,8 +93,8 @@ Cada petición se valida contra la base de datos: si el administrador **pausa, e
 1. Datos del cliente (si ya compró antes, se autocompletan con la identificación). El **sector** se elige de la lista del local; si el local no tiene sectores, no se puede registrar la factura.
 2. Lista de productos siempre visible, con filtro desde la primera letra: ignora mayúsculas, tildes, ñ y signos, y acepta palabras en cualquier orden. Muestra el stock; si no hay, **advierte y no deja vender**.
 3. Secciones desplegables opcionales: **Aplicar descuento**, **Costo adicional** y **Notas**. Si tienen un valor, se ve aunque estén cerradas.
-4. **Factura normal:** medio de pago (Efectivo, Transferencia o Mixto). En Mixto se escribe la transferencia y el efectivo se calcula solo.
-5. **Crédito:** número de cuotas, frecuencia y primera fecha → las fechas se llenan solas y se pueden editar (hora, día, mes y año). El medio de pago se registra en cada abono.
+4. **Venta (contado):** medio de pago (Efectivo, Transferencia o Mixto). En Mixto se escribe la transferencia y el efectivo se calcula solo.
+5. **Crédito:** número de cuotas (entero de 1 a 60) y la fecha de cada una (solo el día; la cuota vence a las 10:00 a. m.). Las cuotas nuevas aparecen un mes después de la anterior y cada fecha se puede cambiar. El medio de pago se registra en cada abono.
 
 Al registrar, todo ocurre en una **transacción**: se descuenta el inventario, se asigna el consecutivo y se abre la factura lista para **enviar por WhatsApp**, **compartir en imagen o PDF**, descargar o imprimir. El servidor recalcula el total y el reparto del pago: nunca confía en los valores del navegador.
 
@@ -138,7 +138,7 @@ Las estadísticas y el Excel muestran lo recibido en efectivo y en transferencia
 
 ### Gastos a crédito y deudas
 
-Un gasto se puede registrar con el medio de pago **Crédito** cuando se compra algo que se paga después (por ejemplo, mercancía de una distribuidora). El formulario pide **¿A quién le debes?** (con sugerencias de los acreedores ya usados y de los proveedores del local) y el **plan de pagos**: número de cuotas, frecuencia (semanal, cada 15 días, mensual o fechas personalizadas) y fecha del primer pago. Las fechas y los valores se calculan solos (partes iguales; la última cuota ajusta el redondeo) y se pueden editar; las cuotas deben sumar el total (se valida en el navegador y en el servidor). Para registrar deudas antiguas se permiten fechas pasadas, con el aviso «Esta cuota ya está vencida». Gasto, deuda y cuotas se guardan en **una** transacción.
+Un gasto se puede registrar con el medio de pago **Crédito** cuando se compra algo que se paga después (por ejemplo, mercancía de una distribuidora). El formulario pide **¿A quién le debes?** (con sugerencias de los acreedores ya usados y de los proveedores del local) y el **plan de pagos**: número de cuotas (entero de 1 a 60) y la fecha de cada una (solo el día). Las fechas aparecen un mes después de la anterior y los valores se calculan solos (partes iguales; la última cuota ajusta el redondeo); todo se puede editar; las cuotas deben sumar el total (se valida en el navegador y en el servidor). Para registrar deudas antiguas se permiten fechas pasadas, con el aviso «Esta cuota ya está vencida». Gasto, deuda y cuotas se guardan en **una** transacción.
 
 **Regla contable (se aplica en todo el sistema):**
 
@@ -292,7 +292,7 @@ La app se puede instalar en celular, tablet y computador, y se abre en su propia
 
 ### Regenerar los íconos
 
-Si cambias `src/app/icon.svg`, ejecuta:
+Si cambias `scripts/assets/logo-allure.jpeg` (o el recorte en `scripts/generar-iconos.mjs`), ejecuta:
 
 ```bash
 npm run iconos

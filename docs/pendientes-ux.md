@@ -18,7 +18,7 @@ en orden de impacto contra esfuerzo. Para cada uno: plan por archivo y OK antes 
 ## 1. Guardar el borrador de la factura (hecho)
 - **Hecho:** `src/lib/borrador-factura.ts` (+ test). Se guarda en `sessionStorage`, vence a
   las 12 horas y se borra al registrar, con "Limpiar todo", con "Descartar borrador" y al
-  cerrar sesión. También conserva el cliente y los productos al cambiar entre Factura normal
+  cerrar sesión. También conserva el cliente y los productos al cambiar entre Venta
   y Crédito, y al recargar abre la misma pestaña.
 - **Riesgo que queda:** si la sesión se cierra sola (cuenta pausada), el borrador sigue en esa
   pestaña hasta que vence o se cierra la pestaña.
@@ -72,8 +72,8 @@ Lo que se había planteado:
   con precio, stock y botón +.
 
 ## Otros detalles menores
-- En Crédito, el número de cuotas es una lista larga (1, 2, 3… cuotas). Cambiarla por botones
-  rápidos (2, 3, 4, 6 y "Otro…").
+- ~~En Crédito, el número de cuotas es una lista larga.~~ Hecho: ahora es un campo numérico
+  (entero de 1 a 60) y cada cuota tiene su propia fecha (solo el día).
 
 ## Sin evaluar todavía
 - Login.

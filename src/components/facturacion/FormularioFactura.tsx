@@ -1,11 +1,11 @@
 /**
- * Formulario de facturación (sirve para FACTURA NORMAL y para CRÉDITO).
+ * Formulario de facturación (sirve para VENTA (contado) y para CRÉDITO).
  *
  * Pasos que ve la persona:
  *   1. Datos del cliente.
  *   2. Productos (lista siempre visible, con filtro y control de stock).
  *   · Secciones desplegables: descuento, costo adicional y notas.
- *   3. Medio de pago (factura normal) o cuotas (crédito).
+ *   3. Medio de pago (venta de contado) o cuotas (crédito).
  *   → "Registrar factura": se guarda, se descuenta el inventario y se abre la factura lista para compartir.
  *
  * Si llega "productoInicialId" (botón «Vender» del inventario), ese perfume se carga solo en la factura.
@@ -25,7 +25,7 @@ import type { ClienteDatos, FacturaDetalle, MedioPago, NombreActivo, ProductoVen
 import { Mensaje, Tarjeta } from "../ui/Basicos";
 import { Boton } from "../ui/Boton";
 import { CampoDinero } from "../ui/Campo";
-import { revisarValoresCuotas } from "@/lib/cuotas";
+import { diaYaPaso, revisarValoresCuotas } from "@/lib/cuotas";
 import { Desplegable } from "../ui/Desplegable";
 import { Icono } from "../ui/Icono";
 import { Modal } from "../ui/Modal";
@@ -287,7 +287,7 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
     else if (total < 0) errores.push("Paso 2: el descuento no puede ser mayor que el valor de la factura.");
     else if (esCredito && total <= 0) errores.push("Paso 2: un crédito debe tener un valor mayor que cero.");
 
-    // 3. Medio de pago (solo factura normal). Los valores solo se revisan si el total ya es válido.
+    // 3. Medio de pago (solo venta de contado). Los valores solo se revisan si el total ya es válido.
     if (!esCredito) {
       if (!medioPago) {
         setErrorPago("Elige el medio de pago.");
@@ -308,10 +308,11 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
       const valores = valoresCuotas;
       const errorValores = productosOk ? revisarValoresCuotas(valores, total) : null;
       if (fechas.length === 0 || fechas.some((f) => !f || Number.isNaN(new Date(f).getTime()))) {
-        setErrorCuotas("Completa la fecha y hora de todas las cuotas.");
+        setErrorCuotas("Completa la fecha de todas las cuotas.");
         errores.push("Paso 3: faltan fechas en las cuotas.");
-      } else if (fechas.some((f) => new Date(f).getTime() < Date.now())) {
-        setErrorCuotas("Hay cuotas con fecha pasada. Todas las fechas de cobro deben ser futuras.");
+      } else if (fechas.some((f) => diaYaPaso(f))) {
+        // Se compara por día: hoy todavía vale (la cuota vence a las 10:00 a. m. de ese día)
+        setErrorCuotas("Hay cuotas con fecha pasada. Elige hoy o un día futuro para cada cuota.");
         errores.push("Paso 3: revisa las fechas de las cuotas.");
       } else if (errorValores) {
         setErrorCuotas(errorValores);
@@ -403,16 +404,17 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
         <h2 className="mb-3 text-2xl font-bold">2. Productos</h2>
         <BuscadorProductos onAgregar={agregar} enFactura={enFactura} versionInventario={versionInventario} />
 
-        <div className="mt-6">
+        {/* Fondo lila propio (token lineas-factura): se distingue de la lista del buscador de arriba */}
+        <div className="mt-6 rounded-2xl border-2 border-lineas-factura-borde bg-lineas-factura p-3 sm:p-4">
           <h3 className="mb-2 text-xl font-bold">Productos en la factura ({lineas.length})</h3>
           {lineas.length === 0 ? (
-            <p className="rounded-xl border-2 border-dashed border-linea-fuerte p-5 text-center text-lg text-texto-suave">
+            <p className="rounded-xl border-2 border-dashed border-borde bg-tarjeta p-5 text-center text-lg text-texto-suave">
               Todavía no has agregado productos. Usa el botón + de la lista de arriba.
             </p>
           ) : (
             <ul className="space-y-3">
               {lineas.map((l) => (
-                <li key={l.producto.id} className="grid gap-3 rounded-xl border-2 border-linea p-4 sm:grid-cols-[1fr_auto_auto] sm:items-center">
+                <li key={l.producto.id} className="grid gap-3 rounded-xl border-2 border-linea bg-tarjeta p-4 sm:grid-cols-[1fr_auto_auto] sm:items-center">
                   <div>
                     {/* Nombre completo en 2 líneas: «Marca Nombre» y «EDP 100 ml · Hombre» */}
                     <p className="text-lg font-bold break-words">{partirNombre(l.producto.nombre)[0]}</p>

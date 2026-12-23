@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: "Facturación, créditos, inventario y reportes de tus locales.",
   // Metadatos para instalar en iPhone/iPad (el manifiesto lo agrega Next.js desde app/manifest.ts)
   appleWebApp: { capable: true, title: "Perfumerías", statusBarStyle: "default" },
-  icons: { icon: "/icon.svg", apple: "/icons/apple-touch-icon.png" },
+  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
 };
 
 // Permite hacer zoom (importante para accesibilidad) y adapta la app a celulares
