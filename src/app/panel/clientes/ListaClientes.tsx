@@ -153,7 +153,7 @@ export function ListaClientes() {
                   </div>
                   {c.empresa && <p className="text-base break-words text-texto-suave">Empresa: {c.empresa}</p>}
                   <p className="text-base text-texto-suave">
-                    C.C. {c.identificacion} · Tel. {c.telefono}
+                    C.C. {c.identificacion} · Cel. {c.telefono}
                   </p>
                   <p className="text-base text-texto-suave">Sector: {c.sector}</p>
                   <p className="mt-2 text-lg">

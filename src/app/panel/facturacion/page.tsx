@@ -1,6 +1,6 @@
 /**
  * Facturación: dos pestañas grandes para elegir el tipo de factura.
- *  - Factura normal (contado)
+ *  - Venta (contado)
  *  - Crédito (a cuotas)
  * Con ?producto=<id> (botón «Vender» del inventario) ese perfume llega ya cargado en la factura.
  * Si hay una factura sin terminar (borrador), se abre en su misma pestaña.
@@ -17,7 +17,7 @@ import { cargarBorradorGuardado } from "@/lib/borrador-factura";
 import type { TipoFactura } from "@/tipos";
 
 const PESTANAS: { tipo: TipoFactura; titulo: string; detalle: string }[] = [
-  { tipo: "NORMAL", titulo: "Factura normal", detalle: "El cliente paga todo ahora" },
+  { tipo: "NORMAL", titulo: "Venta", detalle: "El cliente paga todo ahora" },
   { tipo: "CREDITO", titulo: "Crédito", detalle: "El cliente paga en cuotas" },
 ];
 

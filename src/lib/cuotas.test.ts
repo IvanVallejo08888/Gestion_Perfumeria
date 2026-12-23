@@ -1,7 +1,18 @@
 /** Pruebas del valor de las cuotas. Ejecutar con: npm test */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ajustarCantidadValores, repartirDespuesDeLaPrimera, resumirCuotas, revisarValoresCuotas } from "./cuotas";
+import {
+  ajustarCantidadValores,
+  ajustarFechasCuotas,
+  conHoraDeCobro,
+  diaYaPaso,
+  leerNumeroCuotas,
+  repartirDespuesDeLaPrimera,
+  resumirCuotas,
+  revisarValoresCuotas,
+  soloDia,
+  sumarMeses,
+} from "./cuotas";
 
 // El reparto en partes iguales (repartirEnCuotas) tiene sus pruebas en deudas.test.ts
 
@@ -57,5 +68,48 @@ describe("revisarValoresCuotas", () => {
     assert.ok(revisarValoresCuotas([], 100_000));
     assert.ok(revisarValoresCuotas([-10, 100_010], 100_000));
     assert.ok(revisarValoresCuotas([50_000.5, 49_999.5], 100_000));
+  });
+});
+
+describe("fechas de las cuotas", () => {
+  it("convierte entre día y fecha con hora de cobro", () => {
+    assert.equal(conHoraDeCobro("2026-12-30"), "2026-12-30T10:00");
+    assert.equal(soloDia("2026-12-30T10:00"), "2026-12-30");
+  });
+  it("suma meses respetando el fin de mes y el cambio de año", () => {
+    assert.equal(sumarMeses("2027-01-31", 1), "2027-02-28");
+    assert.equal(sumarMeses("2028-01-31", 1), "2028-02-29");
+    assert.equal(sumarMeses("2026-12-15", 1), "2027-01-15");
+  });
+  it("al subir la cantidad conserva las fechas y agrega una por mes", () => {
+    assert.deepEqual(ajustarFechasCuotas(["2026-12-20T10:00"], 3), ["2026-12-20T10:00", "2027-01-20T10:00", "2027-02-20T10:00"]);
+  });
+  it("al bajar la cantidad recorta", () => {
+    assert.deepEqual(ajustarFechasCuotas(["2026-12-20T10:00", "2027-01-20T10:00"], 1), ["2026-12-20T10:00"]);
+  });
+  it("sin fechas, la primera es dentro de un mes", () => {
+    assert.deepEqual(ajustarFechasCuotas([], 2, new Date(2026, 11, 22)), ["2027-01-22T10:00", "2027-02-22T10:00"]);
+  });
+  it("una fecha que la persona dejó vacía se conserva; la cuota nueva parte de hoy", () => {
+    assert.deepEqual(ajustarFechasCuotas([""], 2, new Date(2026, 11, 22)), ["", "2027-01-22T10:00"]);
+  });
+  it("el día de hoy todavía es vigente; ayer, vacío o dañado ya pasó", () => {
+    const ahora = new Date(2026, 11, 22, 18, 30).getTime();
+    assert.equal(diaYaPaso("2026-12-22T10:00", ahora), false);
+    assert.equal(diaYaPaso("2026-12-23T10:00", ahora), false);
+    assert.equal(diaYaPaso("2026-12-21T10:00", ahora), true);
+    assert.equal(diaYaPaso("", ahora), true);
+    assert.equal(diaYaPaso("2026-13-45T10:00", ahora), true);
+  });
+});
+
+describe("leerNumeroCuotas", () => {
+  it("acepta enteros positivos hasta 60", () => {
+    assert.equal(leerNumeroCuotas("1"), 1);
+    assert.equal(leerNumeroCuotas(" 12 "), 12);
+    assert.equal(leerNumeroCuotas("60"), 60);
+  });
+  it("rechaza vacío, cero, decimales, negativos, texto y más de 60", () => {
+    for (const t of ["", "0", "2.5", "2,5", "-3", "abc", "61", "1e2"]) assert.equal(leerNumeroCuotas(t), null, t);
   });
 });

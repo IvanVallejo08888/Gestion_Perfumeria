@@ -1,7 +1,8 @@
 /**
  * Editor de cuotas: lo usan el crédito de la factura (cobros a clientes) y el gasto a crédito (pagos de deudas).
- * 1. La persona elige cuántas cuotas, cada cuánto (semanal, quincenal o mensual) y la fecha del primer pago.
- * 2. Las fechas se llenan SOLAS y cada una se puede cambiar a gusto: hora, día, mes y año.
+ * 1. La persona escribe cuántas cuotas son (un número entero positivo).
+ * 2. Elige solo el DÍA de cada cuota. Las cuotas nuevas arrancan un mes después de la anterior y cada una
+ *    se puede cambiar a gusto. La hora no se pregunta: la fecha se guarda a las 10:00 a. m. (ver HORA_COBRO).
  * 3. El VALOR de cada cuota lo escribe la persona. Si activa "Distribuir automáticamente"
  *    (apagado de entrada), escribe solo la cuota 1 y lo que queda del total se reparte
  *    en partes iguales entre las cuotas 2 en adelante.
@@ -9,75 +10,42 @@
  * Estas fechas se usan después como recordatorios en "Notificaciones".
  *
  * Opciones (las usa el gasto a crédito; la factura usa los valores por defecto):
- *  - permitirPersonalizadas: frecuencia «Fechas personalizadas» (las fechas no se recalculan solas).
- *  - avisarVencidas: muestra «Esta cuota ya está vencida» si la fecha ya pasó (deudas antiguas).
+ *  - avisarVencidas: muestra «Esta cuota ya está vencida» si el día ya pasó (deudas antiguas).
  */
 "use client";
 
-import { useEffect, useId } from "react";
-import { ajustarCantidadValores, repartirDespuesDeLaPrimera, resumirCuotas } from "@/lib/cuotas";
-import { aInputFechaHora, fechaLarga, pesos } from "@/lib/formato";
-import { Campo, CampoDinero, Selector } from "../ui/Campo";
+import { useEffect, useId, useState } from "react";
+import {
+  ajustarCantidadValores,
+  ajustarFechasCuotas,
+  conHoraDeCobro,
+  diaYaPaso,
+  leerNumeroCuotas,
+  MAXIMO_CUOTAS,
+  repartirDespuesDeLaPrimera,
+  resumirCuotas,
+  soloDia,
+} from "@/lib/cuotas";
+import { fechaLarga, pesos } from "@/lib/formato";
+import { Campo, CampoDinero } from "../ui/Campo";
 import { Icono } from "../ui/Icono";
 
-export type Frecuencia = "semanal" | "quincenal" | "mensual";
-/** «personalizada»: la persona pone cada fecha a mano (solo en el gasto a crédito). */
-export type FrecuenciaEditor = Frecuencia | "personalizada";
-
-export interface ConfigCuotas<F extends FrecuenciaEditor = Frecuencia> {
+export interface ConfigCuotas {
   cantidad: number;
-  frecuencia: F;
-  /** Fecha y hora del primer pago (formato de <input type="datetime-local">) */
-  primera: string;
-  /** Fecha y hora de cada cuota (editable) */
+  /** Fecha de cada cuota ("AAAA-MM-DDT10:00"): la persona elige solo el día (editable) */
   fechas: string[];
   /** "Distribuir automáticamente": la cuota 1 es manual y el resto del total se reparte entre las demás */
   automatico: boolean;
 }
 
-/** Suma periodos a una fecha (el mensual respeta el fin de mes: 31 ene → 28/29 feb). */
-function sumarPeriodo(base: Date, frecuencia: Frecuencia, veces: number): Date {
-  const d = new Date(base);
-  if (frecuencia === "semanal") d.setDate(d.getDate() + 7 * veces);
-  else if (frecuencia === "quincenal") d.setDate(d.getDate() + 15 * veces);
-  else {
-    const dia = d.getDate();
-    d.setDate(1);
-    d.setMonth(d.getMonth() + veces);
-    const ultimoDia = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    d.setDate(Math.min(dia, ultimoDia));
-  }
-  return d;
-}
-
-export function calcularFechas(cantidad: number, frecuencia: Frecuencia, primera: string): string[] {
-  const inicio = new Date(primera);
-  if (Number.isNaN(inicio.getTime())) return [];
-  return Array.from({ length: cantidad }, (_, i) => aInputFechaHora(sumarPeriodo(inicio, frecuencia, i)));
-}
-
-/**
- * Fechas personalizadas al cambiar la cantidad: se conservan las que ya están y las nuevas
- * se agregan un mes después de la última (luego se pueden cambiar a mano).
- */
-function ajustarFechasPersonalizadas(fechas: string[], cantidad: number, primera: string): string[] {
-  const lista = fechas.slice(0, cantidad);
-  if (lista.length === 0 && cantidad > 0) lista.push(primera);
-  while (lista.length < cantidad) lista.push(aInputFechaHora(sumarPeriodo(new Date(lista[lista.length - 1]), "mensual", 1)));
-  return lista;
-}
-
-/** Configuración inicial: 3 cuotas mensuales, la primera dentro de un mes a las 10:00 a. m., en modo manual. */
+/** Configuración inicial: 3 cuotas, la primera dentro de un mes (a las 10:00 a. m.), en modo manual. */
 export function configInicial(): ConfigCuotas {
-  const primera = sumarPeriodo(new Date(), "mensual", 1);
-  primera.setHours(10, 0, 0, 0);
-  const valor = aInputFechaHora(primera);
-  return { cantidad: 3, frecuencia: "mensual", primera: valor, fechas: calcularFechas(3, "mensual", valor), automatico: false };
+  return { cantidad: 3, fechas: ajustarFechasCuotas([], 3), automatico: false };
 }
 
-interface Props<F extends FrecuenciaEditor> {
-  config: ConfigCuotas<F>;
-  onCambio: (c: ConfigCuotas<F>) => void;
+interface Props {
+  config: ConfigCuotas;
+  onCambio: (c: ConfigCuotas) => void;
   total: number;
   /** Valor de cada cuota (0 = sin escribir). Deben sumar el total. */
   valores: number[];
@@ -87,11 +55,10 @@ interface Props<F extends FrecuenciaEditor> {
   titulo?: string;
   /** "cobro" (cuotas de un cliente) o "pago" (cuotas de una deuda). */
   accion?: "cobro" | "pago";
-  permitirPersonalizadas?: boolean;
   avisarVencidas?: boolean;
 }
 
-export function EditorCuotas<F extends FrecuenciaEditor = Frecuencia>({
+export function EditorCuotas({
   config,
   onCambio,
   total,
@@ -100,12 +67,13 @@ export function EditorCuotas<F extends FrecuenciaEditor = Frecuencia>({
   error,
   titulo = "3. Cuotas del crédito",
   accion = "cobro",
-  permitirPersonalizadas = false,
   avisarVencidas = false,
-}: Props<F>) {
+}: Props) {
   const tituloId = useId();
   const ayudaSwitchId = useId();
-  const ahora = Date.now();
+  // Lo que se ve escrito en «Número de cuotas» (puede estar vacío o a medias mientras la persona escribe)
+  const [textoCantidad, setTextoCantidad] = useState(String(config.cantidad));
+  const errorCantidad = leerNumeroCuotas(textoCantidad) === null ? `Escribe un número entero de 1 a ${MAXIMO_CUOTAS}.` : undefined;
   const { asignado, diferencia } = resumirCuotas(valores, total);
   const cuadra = total > 0 && diferencia === 0 && valores.length === config.cantidad && valores.every((v) => v > 0);
   const progreso = total > 0 ? Math.min(100, Math.round((asignado / total) * 100)) : 0;
@@ -121,18 +89,20 @@ export function EditorCuotas<F extends FrecuenciaEditor = Frecuencia>({
     if (repartidos.length !== valores.length || repartidos.some((v, i) => v !== valores[i])) onValores(repartidos);
   }, [auto, valores, total, config.cantidad, onValores]);
 
-  const regenerar = (cambios: Partial<ConfigCuotas<F>>) => {
-    const nueva = { ...config, ...cambios };
-    const fechas =
-      nueva.frecuencia === "personalizada"
-        ? ajustarFechasPersonalizadas(cambios.primera ? [cambios.primera, ...config.fechas.slice(1)] : config.fechas, nueva.cantidad, nueva.primera)
-        : calcularFechas(nueva.cantidad, nueva.frecuencia as Frecuencia, nueva.primera);
-    onCambio({ ...nueva, fechas });
-    // Si cambia la cantidad, se conservan los valores escritos (las cuotas nuevas quedan vacías o se reparten)
-    if (cambios.cantidad !== undefined && cambios.cantidad !== config.cantidad) {
-      const ajustados = ajustarCantidadValores(valores, nueva.cantidad);
-      onValores(nueva.automatico && nueva.cantidad > 1 ? repartirDespuesDeLaPrimera(total, ajustados[0] ?? 0, nueva.cantidad) : ajustados);
-    }
+  // Si la cantidad cambia desde afuera (borrador recuperado, «Limpiar todo»), el campo la muestra
+  useEffect(() => {
+    setTextoCantidad((t) => (leerNumeroCuotas(t) === config.cantidad ? t : String(config.cantidad)));
+  }, [config.cantidad]);
+
+  /** Solo se aplica un entero de 1 a 60; mientras el texto no sea válido, las cuotas quedan como están. */
+  const cambiarCantidad = (texto: string) => {
+    setTextoCantidad(texto);
+    const cantidad = leerNumeroCuotas(texto);
+    if (cantidad === null || cantidad === config.cantidad) return;
+    onCambio({ ...config, cantidad, fechas: ajustarFechasCuotas(config.fechas, cantidad) });
+    // Se conservan los valores escritos (las cuotas nuevas quedan vacías o se reparten)
+    const ajustados = ajustarCantidadValores(valores, cantidad);
+    onValores(config.automatico && cantidad > 1 ? repartirDespuesDeLaPrimera(total, ajustados[0] ?? 0, cantidad) : ajustados);
   };
 
   const cambiarAutomatico = () => {
@@ -166,39 +136,24 @@ export function EditorCuotas<F extends FrecuenciaEditor = Frecuencia>({
         {titulo}
       </legend>
 
-      <div className="grid gap-5 md:grid-cols-3">
-        <Selector
-          etiqueta="Número de cuotas"
-          value={config.cantidad}
-          onChange={(e) => regenerar({ cantidad: Number(e.target.value) } as Partial<ConfigCuotas<F>>)}
-        >
-          {Array.from({ length: 24 }, (_, i) => i + 1).map((n) => (
-            <option key={n} value={n}>
-              {n} {n === 1 ? "cuota" : "cuotas"}
-            </option>
-          ))}
-        </Selector>
-        <Selector
-          etiqueta={accion === "cobro" ? "Cada cuánto paga" : "Cada cuánto pagas"}
-          value={config.frecuencia}
-          onChange={(e) => regenerar({ frecuencia: e.target.value as F } as Partial<ConfigCuotas<F>>)}
-        >
-          <option value="semanal">Cada semana</option>
-          <option value="quincenal">Cada 15 días</option>
-          <option value="mensual">Cada mes</option>
-          {permitirPersonalizadas && <option value="personalizada">Fechas personalizadas</option>}
-        </Selector>
-        <Campo
-          etiqueta="Fecha y hora del primer pago"
-          type="datetime-local"
-          value={config.primera}
-          onChange={(e) => e.target.value && regenerar({ primera: e.target.value } as Partial<ConfigCuotas<F>>)}
-        />
-      </div>
+      <Campo
+        className="max-w-xs"
+        etiqueta="Número de cuotas"
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={MAXIMO_CUOTAS}
+        step={1}
+        value={textoCantidad}
+        onChange={(e) => cambiarCantidad(e.target.value)}
+        // Al salir del campo con un valor inválido, vuelve al número de cuotas que realmente hay
+        onBlur={() => setTextoCantidad(String(config.cantidad))}
+        error={errorCantidad}
+        ayuda={`Un número entero de 1 a ${MAXIMO_CUOTAS}.`}
+        obligatorio
+      />
       <p className="mt-2 text-base text-texto-suave">
-        {config.frecuencia === "personalizada"
-          ? "Fechas personalizadas: escribe la fecha y hora de cada cuota abajo."
-          : "Las fechas se calculan solas. Si cambias los datos de arriba, se vuelven a calcular. Puedes ajustar cada fecha abajo."}
+        Elige la fecha de cada cuota abajo. Las cuotas nuevas empiezan un mes después de la anterior; puedes cambiar cualquier día.
       </p>
 
       {/* ------------------------- Resumen del reparto ------------------------- */}
@@ -288,7 +243,7 @@ export function EditorCuotas<F extends FrecuenciaEditor = Frecuencia>({
       <ol className="mt-4 space-y-3">
         {config.fechas.map((f, i) => {
           const valor = valores[i] ?? 0;
-          const vencida = avisarVencidas && f !== "" && new Date(f).getTime() < ahora;
+          const vencida = avisarVencidas && f !== "" && diaYaPaso(f);
           return (
             <li
               key={i}
@@ -304,15 +259,16 @@ export function EditorCuotas<F extends FrecuenciaEditor = Frecuencia>({
               </div>
               <div>
                 <Campo
-                  etiqueta={`Fecha y hora de ${accion} de la cuota ${i + 1}`}
-                  type="datetime-local"
-                  value={f}
+                  etiqueta={`Fecha de ${accion} de la cuota ${i + 1}`}
+                  type="date"
+                  value={soloDia(f)}
                   onChange={(e) => {
                     const fechas = [...config.fechas];
-                    fechas[i] = e.target.value;
+                    fechas[i] = e.target.value ? conHoraDeCobro(e.target.value) : "";
                     onCambio({ ...config, fechas });
                   }}
                   ayuda={f ? fechaLarga(new Date(f)) : undefined}
+                  obligatorio
                 />
                 {vencida && (
                   <p className="mt-1 flex items-center gap-2 text-base font-bold text-alerta-800" role="status">

@@ -1,5 +1,6 @@
 /**
- * Datos del cliente para la factura: identificación, nombre, número, dirección y sector.
+ * Datos del cliente para la venta, en este orden: nombre completo, cédula, número de celular,
+ * dirección de residencia, empresa (opcional) y sector.
  * - El cliente se busca SOLO por cédula (para no confundir clientes con nombres parecidos).
  *   La búsqueda va directo a los clientes del local: aunque tenga 0 compras o todas sus ventas
  *   anuladas, sus datos se llenan solos.
@@ -115,37 +116,59 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
   return (
     <fieldset className="grid items-start gap-5 md:grid-cols-2">
       <legend className="titulo-seccion mb-3 text-2xl font-bold">1. Datos del cliente</legend>
+      <Campo
+        className="md:col-span-2"
+        etiqueta="Nombre completo"
+        autoComplete="off"
+        value={valor.nombre}
+        onChange={(e) => cambiar("nombre", e.target.value)}
+        error={errores.nombre}
+        obligatorio
+      />
+      {/* Cédula y celular en la misma fila (en celular, uno debajo del otro) */}
       <div className="grid gap-3 md:col-span-2">
-        <Campo
-          etiqueta="Identificación del cliente"
-          inputMode="numeric"
-          autoComplete="off"
-          value={valor.identificacion}
-          onChange={(e) => {
-            const nueva = normalizarIdentificacion(e.target.value);
-            if (nueva === valor.identificacion) return; // p. ej. escribió una letra o un punto: no cambia nada
-            escribiendo.current = true;
-            peticion.current++; // si había una búsqueda en curso, su respuesta ya no aplica
-            ultimaBuscada.current = null; // cédula distinta: se puede volver a buscar (aunque la borre y la escriba igual)
-            cambiar("identificacion", nueva);
-            setEstado("");
-            setDeOtroLocal(null);
-          }}
-          onBlur={() => buscar(valor.identificacion)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              buscar(valor.identificacion);
-            }
-          }}
-          error={errores.identificacion ?? (estado === "error" ? AYUDA_IDENTIFICACION.error : undefined)}
-          ayuda={AYUDA_IDENTIFICACION[estado]}
-          obligatorio
-        />
+        <div className="grid items-start gap-5 md:grid-cols-2">
+          <Campo
+            etiqueta="Cédula"
+            inputMode="numeric"
+            autoComplete="off"
+            value={valor.identificacion}
+            onChange={(e) => {
+              const nueva = normalizarIdentificacion(e.target.value);
+              if (nueva === valor.identificacion) return; // p. ej. escribió una letra o un punto: no cambia nada
+              escribiendo.current = true;
+              peticion.current++; // si había una búsqueda en curso, su respuesta ya no aplica
+              ultimaBuscada.current = null; // cédula distinta: se puede volver a buscar (aunque la borre y la escriba igual)
+              cambiar("identificacion", nueva);
+              setEstado("");
+              setDeOtroLocal(null);
+            }}
+            onBlur={() => buscar(valor.identificacion)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                buscar(valor.identificacion);
+              }
+            }}
+            error={errores.identificacion ?? (estado === "error" ? AYUDA_IDENTIFICACION.error : undefined)}
+            ayuda={AYUDA_IDENTIFICACION[estado]}
+            obligatorio
+          />
+          <Campo
+            etiqueta="Número de celular"
+            type="tel"
+            inputMode="tel"
+            autoComplete="off"
+            value={valor.telefono}
+            onChange={(e) => cambiar("telefono", e.target.value)}
+            error={errores.telefono}
+            obligatorio
+          />
+        </div>
         {deOtroLocal && estado === "otro-local" && (
           <Mensaje tono="info" titulo="Este cliente está registrado en otro local. ¿Usar sus datos?">
             <p>
-              {deOtroLocal.nombre} · Tel. {deOtroLocal.telefono}
+              {deOtroLocal.nombre} · Cel. {deOtroLocal.telefono}
             </p>
             <p className="text-base">Al facturar quedará registrado también en este local, con su propio historial.</p>
             <div className="mt-3 flex flex-wrap gap-3">
@@ -160,48 +183,30 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
         )}
       </div>
       <Campo
-        etiqueta="Nombre del cliente"
-        autoComplete="off"
-        value={valor.nombre}
-        onChange={(e) => cambiar("nombre", e.target.value)}
-        error={errores.nombre}
-        obligatorio
-      />
-      <Campo
-        etiqueta="Número de teléfono"
-        type="tel"
-        inputMode="tel"
-        autoComplete="off"
-        value={valor.telefono}
-        onChange={(e) => cambiar("telefono", e.target.value)}
-        error={errores.telefono}
-        obligatorio
-      />
-      <Campo
         className="md:col-span-2"
-        etiqueta="Empresa (opcional)"
+        etiqueta="Dirección de residencia"
         autoComplete="off"
-        maxLength={120}
-        value={valor.empresa ?? ""}
-        onChange={(e) => cambiar("empresa", e.target.value)}
-        error={errores.empresa}
-        ayuda="Donde trabaja el cliente, si aplica"
+        value={valor.direccion}
+        onChange={(e) => cambiar("direccion", e.target.value)}
+        error={errores.direccion}
+        ayuda="Ejemplo: Calle 18 #25-30, barrio Las Cuadras"
+        obligatorio
       />
       {/*
-        Dirección y sector en la misma fila (en celular, uno debajo del otro). Con subgrid, la etiqueta,
+        Empresa y sector en la misma fila (en celular, uno debajo del otro). Con subgrid, la etiqueta,
         el campo y la ayuda de los dos comparten filas: los campos quedan alineados aunque una etiqueta
         ocupe dos líneas (por ejemplo a 768 px o con letra grande).
       */}
       <div className="grid gap-5 md:col-span-2 md:grid-cols-2">
         <Campo
           className={EN_FILA}
-          etiqueta="Dirección con barrio"
+          etiqueta="Empresa (opcional)"
           autoComplete="off"
-          value={valor.direccion}
-          onChange={(e) => cambiar("direccion", e.target.value)}
-          error={errores.direccion}
-          ayuda="Ejemplo: Calle 18 #25-30, barrio Las Cuadras"
-          obligatorio
+          maxLength={120}
+          value={valor.empresa ?? ""}
+          onChange={(e) => cambiar("empresa", e.target.value)}
+          error={errores.empresa}
+          ayuda="Donde trabaja el cliente, si aplica."
         />
         {sectores?.length === 0 ? (
           <div className="md:row-span-3 md:self-end">

@@ -72,6 +72,8 @@
   --color-superficie: #fcf9fd; /* bloques internos de una tarjeta (tinte derivado) */
   --color-superficie-apagada: #f1e6f6; /* avisos neutros y elementos deshabilitados (tinte derivado) */
   --color-fondo: #efdff5; /* fondo de página: lila intermedio entre #e6ccef y blanco */
+  --color-lineas-factura: #e8c9ff; /* bloque «Productos en la factura»: lila distinto del buscador (texto #4b0081: ≈9:1) */
+  --color-lineas-factura-borde: #e4bbfc;
 }
 
 /*
@@ -119,6 +121,8 @@
   --color-superficie: #2a1838;
   --color-superficie-apagada: #311d42;
   --color-fondo: #160b20;
+  --color-lineas-factura: #3a2350; /* texto #f5ecfa: ≈13:1 */
+  --color-lineas-factura-borde: #5a3f6e;
 }
 
 /* Títulos con la letra de la marca: mayúsculas romanas con aire, como en la tienda */

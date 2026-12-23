@@ -230,15 +230,21 @@ export const filtroProductosSchema = z.object({
  * pasar el mismo cliente dos veces por diferencias de formato.
  */
 export const identificacionClienteSchema = z
-  .string({ error: "La identificación es obligatoria." })
+  .string({ error: "La cédula es obligatoria." })
   .transform(soloDigitos)
-  .pipe(z.string().regex(/^[0-9]{5,15}$/, "La identificación debe tener solo números (entre 5 y 15 dígitos)."));
+  .pipe(z.string().regex(/^[0-9]{5,15}$/, "La cédula debe tener solo números (entre 5 y 15 dígitos)."));
+
+/** Celular del cliente. Mismo patrón permisivo que telefonoSchema (acepta también fijos), con mensajes de «celular». */
+const celularClienteSchema = z
+  .string({ error: "El número de celular es obligatorio." })
+  .trim()
+  .regex(/^[0-9+\s-]{7,15}$/, "Escribe un número de celular válido (7 a 15 dígitos).");
 
 export const clienteSchema = z.object({
   identificacion: identificacionClienteSchema,
-  nombre: texto("El nombre del cliente"),
-  telefono: telefonoSchema,
-  direccion: texto("La dirección", 160, "f"),
+  nombre: texto("El nombre completo"),
+  telefono: celularClienteSchema,
+  direccion: texto("La dirección de residencia", 160, "f"),
   sector: texto("El sector", 80),
   // Opcional: vacío (o solo espacios) se guarda como null, nunca como texto vacío
   empresa: textoOpcional("El nombre de la empresa", 120),

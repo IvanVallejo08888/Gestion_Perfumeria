@@ -12,13 +12,18 @@ function mensajes(datos: Record<string, string>) {
 describe("clienteSchema", () => {
   it("concuerda el género del mensaje de obligatorio", () => {
     const m = mensajes({ identificacion: "12345", nombre: "", telefono: "3001234567", direccion: "", sector: "" });
-    assert.equal(m.direccion, "La dirección es obligatoria.");
-    assert.equal(m.nombre, "El nombre del cliente es obligatorio.");
+    assert.equal(m.direccion, "La dirección de residencia es obligatoria.");
+    assert.equal(m.nombre, "El nombre completo es obligatorio.");
     assert.equal(m.sector, "El sector es obligatorio.");
   });
   it("concuerda el género del mensaje de demasiado largo", () => {
     const m = mensajes({ identificacion: "12345", nombre: "Ana", telefono: "3001234567", direccion: "x".repeat(161), sector: "Centro" });
-    assert.equal(m.direccion, "La dirección es demasiado larga.");
+    assert.equal(m.direccion, "La dirección de residencia es demasiado larga.");
+  });
+  it("usa «celular» y «cédula» en los mensajes", () => {
+    const m = mensajes({ identificacion: "1", nombre: "Ana", telefono: "12", direccion: "Calle 1", sector: "Centro" });
+    assert.equal(m.identificacion, "La cédula debe tener solo números (entre 5 y 15 dígitos).");
+    assert.equal(m.telefono, "Escribe un número de celular válido (7 a 15 dígitos).");
   });
 
   it("empresa opcional: vacía o con solo espacios se guarda como null", () => {

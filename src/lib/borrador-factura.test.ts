@@ -9,7 +9,7 @@ const base: BorradorFactura = {
   version: 1,
   guardadoEn: AHORA,
   tipo: "NORMAL",
-  cliente: { identificacion: "12345", nombre: "Ana", telefono: "", direccion: "", sector: "" },
+  cliente: { identificacion: "12345", nombre: "Ana", telefono: "", direccion: "", empresa: "", sector: "" },
   lineas: [{ producto: producto("a"), cantidad: 2 }],
   descuento: 0,
   adicional: 0,
@@ -66,8 +66,6 @@ describe("reconciliarLineas", () => {
 describe("cuotasVigentes", () => {
   const cuotas = {
     cantidad: 2,
-    frecuencia: "mensual" as const,
-    primera: "2026-12-11T10:00",
     fechas: ["2026-12-11T10:00", "2027-01-11T10:00"],
     valores: [60_000, 40_000],
     automatico: false,
@@ -80,17 +78,30 @@ describe("cuotasVigentes", () => {
       version: 1,
       guardadoEn: AHORA,
       tipo: "CREDITO",
-      cliente: { identificacion: "1", nombre: "Ana", telefono: "", direccion: "", sector: "" },
+      cliente: { identificacion: "1", nombre: "Ana", telefono: "", direccion: "", empresa: "", sector: "" },
       lineas: [],
       descuento: 0,
       adicional: 0,
       notas: "",
       medioPago: null,
       transferencia: 0,
-      cuotas: { cantidad: 2, frecuencia: "mensual", primera: cuotas.primera, fechas: cuotas.fechas },
+      cuotas: { cantidad: 2, frecuencia: "mensual", primera: "2026-12-11T10:00", fechas: cuotas.fechas },
     });
     const b = leerBorrador(texto, AHORA);
     assert.deepEqual(cuotasVigentes(b?.cuotas ?? null, AHORA), { ...cuotas, valores: [0, 0] });
+  });
+  it("un borrador con frecuencia y primera fecha (formato anterior) se lee sin ellas", () => {
+    const texto = JSON.stringify({
+      ...base,
+      tipo: "CREDITO",
+      cuotas: { ...cuotas, frecuencia: "mensual", primera: "2026-12-11T10:00" },
+    });
+    assert.deepEqual(leerBorrador(texto, AHORA)?.cuotas, cuotas);
+  });
+  it("una cuota con fecha de hoy sigue vigente aunque ya haya pasado la hora de cobro", () => {
+    const hoy = new Date(AHORA);
+    const dia = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
+    assert.notEqual(cuotasVigentes({ ...cuotas, fechas: [`${dia}T10:00`, "2027-01-11T10:00"] }, AHORA), null);
   });
   it("descarta cuotas con alguna fecha pasada o vacía", () => {
     assert.equal(cuotasVigentes({ ...cuotas, fechas: ["2026-11-01T10:00", "2027-01-11T10:00"] }, AHORA), null);

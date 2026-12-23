@@ -95,7 +95,7 @@ const esApi = (url) => url.pathname === "/api" || url.pathname.startsWith("/api/
 const esDescarga = (url) => /\.(xlsx|xls|pdf|csv)$/i.test(url.pathname);
 
 const esEstatico = (url) =>
-  url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") || url.pathname === "/icon.svg";
+  url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/");
 
 /** Cache-first: responde con la copia guardada y, si no existe, la descarga y la guarda. */
 async function primeroCache(clave, peticion, opcionesFetch) {

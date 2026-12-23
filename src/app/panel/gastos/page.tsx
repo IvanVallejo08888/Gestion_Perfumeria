@@ -5,7 +5,7 @@
  *  - Registrar un gasto: categoría, valor, medio de pago, fecha y descripción opcional.
  *    La categoría «Gastos personales» (de la dueña) se ve aparte y no se resta de la utilidad.
  *  - Medio «Crédito» (gasto a crédito): pide a quién se le debe (con sugerencias) y el plan de pagos
- *    (cuotas, frecuencia y fechas editables; valores editables que deben sumar el total).
+ *    (número de cuotas, fecha de cada cuota; valores editables que deben sumar el total).
  *    Ese día NO sale dinero de la caja: se crea una deuda que se paga en la pestaña «Deudas».
  *  - Ver los gastos del mes con filtro por mes y categoría, y sus totales
  *    (gastos de contado + pagos de deudas del mes; un gasto a crédito no suma).
@@ -21,7 +21,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
 import { ConfirmarAnulacionGasto, TablaGastos, TotalesGastos } from "@/components/compartidos/TablaGastos";
 import { PestanaDeudas } from "@/components/deudas/PestanaDeudas";
-import { EditorCuotas, configInicial, type ConfigCuotas, type FrecuenciaEditor } from "@/components/facturacion/EditorCuotas";
+import { EditorCuotas, configInicial, type ConfigCuotas } from "@/components/facturacion/EditorCuotas";
 import { BotonesMedioPago } from "@/components/facturacion/MedioPago";
 import { Boton } from "@/components/ui/Boton";
 import { Campo, CampoDinero, Selector } from "@/components/ui/Campo";
@@ -217,7 +217,7 @@ function FormularioGasto({
 }) {
   const avisos = useAvisos();
   const [form, setForm] = useState<FormGasto>(formInicial);
-  const [plan, setPlan] = useState<ConfigCuotas<FrecuenciaEditor>>(configInicial);
+  const [plan, setPlan] = useState<ConfigCuotas>(configInicial);
   const [valores, setValores] = useState<number[]>([]);
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [guardando, setGuardando] = useState(false);
@@ -376,7 +376,6 @@ function FormularioGasto({
               total={form.valor}
               valores={valores}
               onValores={setValores}
-              permitirPersonalizadas
               avisarVencidas
               error={errores.cuotas}
             />

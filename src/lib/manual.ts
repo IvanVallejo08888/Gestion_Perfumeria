@@ -175,13 +175,13 @@ export const MANUAL: SeccionManual[] = [
       {
         tipo: "parrafo",
         texto:
-          "Una venta de contado se registra en **Facturación**, pestaña **Factura normal**, en tres pasos: cliente, productos y medio de pago. Al guardarla, el inventario se descuenta solo.",
+          "Una venta de contado se registra en **Facturación**, pestaña **Venta**, en tres pasos: cliente, productos y medio de pago. Al guardarla, el inventario se descuenta solo.",
       },
       {
         tipo: "numerada",
         items: [
-          "En el menú toca **Facturación** y deja marcada la pestaña **Factura normal** («El cliente paga todo ahora»).",
-          "**Datos del cliente.** Escribe la **Identificación del cliente**. Si ya compró antes, el nombre, el teléfono, la dirección y el sector se llenan solos. Si es nuevo, complétalos y elige el **Sector** de la lista. Si la zona no está, toca **Agregar sector**, escribe el nombre y toca **Guardar y elegir**: queda elegida y guardada para las próximas ventas. En ventas a domicilio también puedes tocar **Usar mi ubicación**: el celular detecta el barrio donde estás y, al confirmar, queda como sector (la primera vez el navegador pide permiso para usar la ubicación; no se guarda tu ubicación, solo el nombre del barrio). **Empresa (opcional)** es donde trabaja el cliente: si la escribes, sale en la factura y en el WhatsApp; si la dejas vacía, no aparece.",
+          "En el menú toca **Facturación** y deja marcada la pestaña **Venta** («El cliente paga todo ahora»).",
+          "**Datos del cliente.** Llena los campos en este orden: **Nombre completo**, **Cédula**, **Número de celular** y **Dirección de residencia**. Si el cliente ya compró antes, al escribir su cédula el nombre, el celular, la dirección y el sector se llenan solos. Si es nuevo, complétalos y elige el **Sector** de la lista. Si la zona no está, toca **Agregar sector**, escribe el nombre y toca **Guardar y elegir**: queda elegida y guardada para las próximas ventas. En ventas a domicilio también puedes tocar **Usar mi ubicación**: el celular detecta el barrio donde estás y, al confirmar, queda como sector (la primera vez el navegador pide permiso para usar la ubicación; no se guarda tu ubicación, solo el nombre del barrio). **Empresa (opcional)** es donde trabaja el cliente: si la escribes, sale en la factura y en el WhatsApp; si la dejas vacía, no aparece.",
           "**Productos.** Escribe parte del nombre o el código en **Buscar producto**. No importan mayúsculas ni tildes. Toca el botón **+** del perfume para agregarlo.",
           "Ajusta la cantidad con los botones **−** y **+**. Para sacar un perfume de la factura toca **Quitar**.",
           "**Opcional.** Abre **Aplicar descuento** para restar un valor, **Costo adicional** para sumar uno (por ejemplo el domicilio) o **Notas** para dejar un comentario en la factura.",
@@ -218,9 +218,8 @@ export const MANUAL: SeccionManual[] = [
         items: [
           "En **Facturación** toca la pestaña **Crédito** («El cliente paga en cuotas»).",
           "Completa los **Datos del cliente** y agrega los **Productos**, igual que en la sección 4.",
-          "En **Cuotas del crédito** elige el **Número de cuotas** (de 1 a 24).",
-          "Elige **Cada cuánto paga**: cada semana, cada 15 días o cada mes.",
-          "Elige la **Fecha y hora del primer pago**. Las demás fechas se calculan solas.",
+          "En **Cuotas del crédito** escribe el **Número de cuotas** (un número entero de 1 a 60).",
+          "Elige la **fecha** de cada cuota. Las cuotas nuevas aparecen con un mes de diferencia y puedes cambiar cualquier día; el cobro se recuerda ese día a las 10:00 a. m.",
           "Si el cliente pidió un día distinto para alguna cuota, cambia esa fecha en la lista de abajo.",
           "Toca **Registrar crédito**. Se abre la factura con el plan de pagos.",
         ],
@@ -511,7 +510,7 @@ export const MANUAL: SeccionManual[] = [
           "En **Registrar gasto** elige la categoría y escribe el **Valor total de la deuda**.",
           "En **Medio de pago** toca **Crédito**.",
           "En **¿A quién le debes?** escribe el nombre o toca uno de los nombres que aparecen debajo.",
-          "En **Plan de pagos** elige cuántas cuotas, cada cuánto pagas y la fecha del primer pago. Las fechas y los valores se llenan solos y puedes cambiarlos; las cuotas deben sumar el total.",
+          "En **Plan de pagos** escribe cuántas cuotas son y elige la fecha de cada una. Las fechas aparecen con un mes de diferencia y puedes cambiarlas; los valores los escribes tú (o activas el reparto automático); las cuotas deben sumar el total.",
           "Si es una deuda antigua, puedes poner fechas pasadas: verás «Esta cuota ya está vencida».",
           "Toca **Registrar gasto a crédito**.",
         ],
