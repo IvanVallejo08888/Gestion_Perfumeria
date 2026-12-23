@@ -245,9 +245,9 @@ export const clienteSchema = z.object({
   nombre: texto("El nombre completo"),
   telefono: celularClienteSchema,
   direccion: texto("La dirección de residencia", 160, "f"),
-  /** Empresa donde trabaja el cliente: opcional ("" si no aplica). Por ahora no se guarda en la BD. */
-  empresa: z.string().trim().max(120, "La empresa es demasiado larga.").optional().default(""),
   sector: texto("El sector", 80),
+  // Opcional: vacío (o solo espacios) se guarda como null, nunca como texto vacío
+  empresa: textoOpcional("El nombre de la empresa", 120),
 });
 
 /* --------------------------------- Facturas -------------------------------- */

@@ -30,7 +30,8 @@ export function TarjetaFactura({
     >
       <div className="min-w-0">
         {/* El nombre de la factura es el nombre del cliente */}
-        <h3 className="text-xl font-bold">{f.clienteNombre}</h3>
+        <h3 className="text-xl font-bold break-words">{f.clienteNombre}</h3>
+        {f.clienteEmpresa && <p className="text-base break-words text-texto-suave">Empresa: {f.clienteEmpresa}</p>}
         <p className="text-base text-texto-suave">
           Factura N° {numeroFactura(f.numero)} · C.C. {f.clienteIdentificacion}
         </p>

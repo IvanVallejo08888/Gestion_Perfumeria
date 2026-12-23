@@ -1,8 +1,9 @@
 /** Pruebas de los mensajes y enlaces de WhatsApp (factura y abono). Ejecutar con: npm test */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { AbonoDetalle, ComprobanteAbono, FacturaDetalle } from "@/tipos";
-import { enlaceWhatsApp, enlaceWhatsAppAbono, mensajeAbono, mensajeFactura, numeroWhatsApp } from "./whatsapp";
+import type { AbonoDetalle, FacturaDetalle } from "@/tipos";
+import { resumenPagosCredito } from "./pagos-credito";
+import { enlaceWhatsApp, enlaceWhatsAppAbono, etiquetaAbono, mensajeAbono, mensajeFactura, numeroWhatsApp } from "./whatsapp";
 
 const base: FacturaDetalle = {
   id: "f1",
@@ -14,6 +15,7 @@ const base: FacturaDetalle = {
   clienteTelefono: "300 123 4567",
   clienteDireccion: "Calle 18 #25-30, barrio Las Cuadras",
   clienteSector: "Centro",
+  clienteEmpresa: null,
   vendedorNombre: "Luisa",
   total: 95000,
   saldo: 0,
@@ -34,6 +36,7 @@ const base: FacturaDetalle = {
   items: [{ id: "i1", nombreProducto: "Agua de Rosa", precioUnitario: 50000, cantidad: 2, subtotal: 100000 }],
   cuotas: [],
   abonos: [],
+  pagos: null,
 };
 
 /** Caso real: crédito de $ 140.000 de Ivan vallejo en Allure (con 2 cuotas guardadas internamente). */
@@ -62,27 +65,24 @@ const creditoNuevo: FacturaDetalle = {
     { id: "c2", numero: 2, fechaVencimiento: "2027-01-05T15:00:00.000Z", valor: 70000, valorPagado: 0, estado: "PENDIENTE", pagadaEn: null },
   ],
   abonos: [],
+  pagos: resumenPagosCredito({ total: 140000, completadaEn: null }, []),
 };
 
-function abonoDetalle(valor: number): AbonoDetalle {
-  return { id: `a${valor}`, valor, medioPago: "EFECTIVO", valorEfectivo: valor, valorTransferencia: 0, nota: null, creadoEn: "2026-11-20T07:05:00.000Z" };
+/** Abono de prueba: «n» es el orden (minutos después de las 7:00 UTC del 20 de noviembre). */
+function abonoDetalle(valor: number, n = 1, extra: Partial<AbonoDetalle> = {}): AbonoDetalle {
+  const creadoEn = new Date(Date.UTC(2026, 10, 20, 7, n)).toISOString();
+  return { id: `a${n}`, valor, medioPago: "EFECTIVO", valorEfectivo: valor, valorTransferencia: 0, nota: null, creadoEn, anulado: false, recibidoPor: "Ivan Vallejo", ...extra };
 }
 
-const abonoParcial: ComprobanteAbono = {
-  id: "a1",
-  numero: 1,
-  valor: 10000,
-  medioPago: "EFECTIVO",
-  valorEfectivo: 10000,
-  valorTransferencia: 0,
-  creadoEn: "2026-11-20T07:05:00.000Z",
-  anulado: false,
-  recibidoPor: "Ivan Vallejo",
-  totalAbonado: 10000,
-  saldo: 130000,
-  factura: { id: "f7", numero: 7, total: 140000, clienteNombre: "Ivan vallejo", clienteIdentificacion: "1080044910", clienteTelefono: "3015999565" },
-  local: { nombre: "Allure", direccion: null, telefono: null },
-};
+/** Arma el crédito como lo devuelve el servidor: los abonos y su resumen (pagos) con la misma función. */
+function conAbonos(abonos: AbonoDetalle[], extra: Partial<FacturaDetalle> = {}): FacturaDetalle {
+  const f = { ...creditoNuevo, ...extra, abonos };
+  const pagos = resumenPagosCredito({ total: f.total, completadaEn: f.completadaEn }, abonos);
+  return { ...f, pagos, saldo: pagos.saldoPendiente, estado: pagos.pagadoCompletamente ? "COMPLETADA" : "PENDIENTE" };
+}
+
+/** «Hoy» para las pruebas: el mismo día de los abonos (hora de Colombia). */
+const HOY = new Date("2026-11-20T15:00:00.000Z");
 
 /** Ningún texto que recibe el cliente debe hablar de cuotas. */
 function sinCuotas(texto: string) {
@@ -156,23 +156,31 @@ describe("mensajeFactura", () => {
     sinCuotas(mensajeFactura(creditoNuevo));
   });
 
-  it("crédito con abonos: total abonado y saldo de hoy", () => {
-    const texto = mensajeFactura({ ...creditoNuevo, saldo: 130000, abonos: [abonoDetalle(10000)] });
+  it("crédito con 1 abono: total abonado y saldo de hoy", () => {
+    const texto = mensajeFactura(conAbonos([abonoDetalle(10000)]));
     assert.ok(texto.includes("Pago: Crédito\nTotal abonado: $ 10.000\n*Saldo pendiente: $ 130.000*"));
     sinCuotas(texto);
   });
 
-  it("crédito pagado: saldo en cero y fecha de pago", () => {
-    const texto = mensajeFactura({
-      ...creditoNuevo,
-      estado: "COMPLETADA",
-      saldo: 0,
-      completadaEn: "2026-11-21T15:00:00.000Z",
-      abonos: [abonoDetalle(10000), abonoDetalle(130000)],
-    });
-    assert.ok(texto.includes("Total abonado: $ 140.000"));
-    assert.ok(texto.includes("*Saldo pendiente: $ 0*"));
-    assert.ok(texto.includes("✅ *Crédito pagado el 21/11/2026*"));
+  it("crédito con varios abonos: suma todos", () => {
+    const texto = mensajeFactura(conAbonos([abonoDetalle(10000, 1), abonoDetalle(10000, 2), abonoDetalle(5000, 3)]));
+    assert.ok(texto.includes("Total abonado: $ 25.000\n*Saldo pendiente: $ 115.000*"));
+  });
+
+  it("un abono anulado no cuenta", () => {
+    const texto = mensajeFactura(conAbonos([abonoDetalle(10000, 1), abonoDetalle(50000, 2, { anulado: true })]));
+    assert.ok(texto.includes("Total abonado: $ 10.000\n*Saldo pendiente: $ 130.000*"));
+  });
+
+  it("NO usa el saldo guardado: aunque venga desfasado, manda lo calculado con los abonos", () => {
+    const texto = mensajeFactura({ ...conAbonos([abonoDetalle(10000)]), saldo: 140000 });
+    assert.ok(texto.includes("*Saldo pendiente: $ 130.000*"));
+  });
+
+  it("crédito pagado: fecha de pago en lugar del saldo", () => {
+    const texto = mensajeFactura(conAbonos([abonoDetalle(10000, 1), abonoDetalle(130000, 2)], { completadaEn: "2026-11-21T15:00:00.000Z" }));
+    assert.ok(texto.includes("Pago: Crédito\nTotal abonado: $ 140.000\n✔ *Crédito pagado el 21/11/2026*"));
+    assert.ok(!texto.includes("Saldo pendiente"));
     sinCuotas(texto);
   });
 });
@@ -189,62 +197,105 @@ describe("enlaceWhatsApp", () => {
 });
 
 describe("mensajeAbono", () => {
-  it("abono parcial: valor, fecha, medio, total abonado y saldo", () => {
-    const texto = mensajeAbono(abonoParcial);
+  it("primer abono de $ 10.000: abono de hoy, total abonado y saldo faltante", () => {
+    const texto = mensajeAbono(conAbonos([abonoDetalle(10000)]), "a1", HOY)!;
     const lineas = texto.split("\n");
     assert.equal(lineas[0], "¡Hola Ivan vallejo! Recibimos tu abono en Allure 💜");
     assert.equal(lineas[1], "Factura N° 000007");
     assert.equal(lineas[2], "———");
-    assert.equal(lineas[3], "Abono: *$ 10.000*");
-    assert.match(lineas[4], /^Fecha: 20 (de )?nov (de )?2026/);
-    assert.deepEqual(lineas.slice(5), [
-      "Pago: Efectivo",
-      "———",
+    assert.match(lineas[3], /^Abono de hoy: \*\$ 10\.000\* · 20 (de )?nov (de )?2026.* · Efectivo$/);
+    assert.deepEqual(lineas.slice(4), [
       "Total abonado: $ 10.000 de $ 140.000",
-      "*Saldo pendiente: $ 130.000*",
+      "*Saldo faltante: $ 130.000*",
       "",
       "¡Gracias por tu abono! 🙌",
-      "Recibido por Ivan Vallejo.",
+      "Atendido por Ivan Vallejo.",
     ]);
     sinCuotas(texto);
+    // Ni espacio duro (U+00A0) ni espacio fino (U+202F), que Intl pone en "$ 10.000" y "a. m."
     assert.ok(!/[  ]/.test(texto));
   });
 
-  it("abono que completa el crédito: felicita y no muestra saldo pendiente", () => {
-    const texto = mensajeAbono({ ...abonoParcial, numero: 2, valor: 130000, totalAbonado: 140000, saldo: 0 });
+  it("segundo abono: total abonado $ 20.000 y saldo $ 120.000", () => {
+    const texto = mensajeAbono(conAbonos([abonoDetalle(10000, 1), abonoDetalle(10000, 2)]), "a2", HOY)!;
+    assert.ok(texto.includes("Total abonado: $ 20.000 de $ 140.000\n*Saldo faltante: $ 120.000*"));
+  });
+
+  it("un abono antiguo muestra los valores de ESE momento, no los de hoy", () => {
+    const texto = mensajeAbono(conAbonos([abonoDetalle(10000, 1), abonoDetalle(10000, 2)]), "a1", HOY)!;
+    assert.ok(texto.includes("Total abonado: $ 10.000 de $ 140.000\n*Saldo faltante: $ 130.000*"));
+  });
+
+  it("abono que completa el crédito: felicita y no muestra saldo", () => {
+    const texto = mensajeAbono(conAbonos([abonoDetalle(10000, 1), abonoDetalle(10000, 2), abonoDetalle(120000, 3)]), "a3", HOY)!;
     const lineas = texto.split("\n");
-    assert.equal(lineas[3], "Abono: *$ 130.000*");
-    assert.deepEqual(lineas.slice(6), [
-      "———",
-      "🎉 *¡Tu crédito quedó pagado por completo!*",
-      "Total pagado: $ 140.000",
+    assert.match(lineas[3], /^Abono de hoy: \*\$ 120\.000\*/);
+    assert.deepEqual(lineas.slice(4), [
       "",
-      "¡Gracias por tu confianza y por cumplir con tus pagos! Te esperamos pronto en Allure 💜",
-      "Recibido por Ivan Vallejo.",
+      "🎉 *¡Tu crédito quedó pagado por completo!* Total pagado: $ 140.000 — ¡Gracias por tu confianza!",
+      "Atendido por Ivan Vallejo.",
     ]);
-    assert.ok(!texto.includes("Saldo pendiente"));
+    assert.ok(!texto.includes("Saldo"));
     sinCuotas(texto);
   });
 
   it("abono mixto: muestra efectivo y transferencia", () => {
-    const texto = mensajeAbono({ ...abonoParcial, medioPago: "MIXTO", valorEfectivo: 4000, valorTransferencia: 6000 });
-    assert.ok(texto.includes("Pago: Mixto (efectivo $ 4.000 + transferencia $ 6.000)"));
-    sinCuotas(texto);
+    const texto = mensajeAbono(conAbonos([abonoDetalle(10000, 1, { medioPago: "MIXTO", valorEfectivo: 4000, valorTransferencia: 6000 })]), "a1", HOY)!;
+    assert.ok(texto.includes("· Mixto (efectivo $ 4.000 + transferencia $ 6.000)"));
   });
 
-  it("si no se sabe quién lo recibió, omite esa línea", () => {
-    assert.ok(!mensajeAbono({ ...abonoParcial, recibidoPor: null }).includes("Recibido por"));
+  it("si no se sabe quién lo recibió, firma el vendedor de la factura", () => {
+    const texto = mensajeAbono(conAbonos([abonoDetalle(10000, 1, { recibidoPor: null })], { vendedorNombre: "Luisa" }), "a1", HOY)!;
+    assert.ok(texto.endsWith("Atendido por Luisa."));
+  });
+
+  it("abono anulado o inexistente: sin mensaje", () => {
+    assert.equal(mensajeAbono(conAbonos([abonoDetalle(10000, 1, { anulado: true })]), "a1", HOY), null);
+    assert.equal(mensajeAbono(conAbonos([abonoDetalle(10000)]), "otro", HOY), null);
+  });
+
+  it("«Abono de hoy» solo el mismo día (hora de Colombia)", () => {
+    assert.equal(etiquetaAbono("2026-11-20T07:01:00.000Z", HOY), "Abono de hoy");
+    assert.equal(etiquetaAbono("2026-11-20T07:01:00.000Z", new Date("2026-11-25T15:00:00.000Z")), "Abono");
+    // 11:30 p. m. del 19 en Colombia (04:30 UTC del 20) NO es «hoy» el 20
+    assert.equal(etiquetaAbono("2026-11-20T04:30:00.000Z", HOY), "Abono");
   });
 });
 
 describe("enlaceWhatsAppAbono", () => {
   it("usa el mismo armado del número (57 + celular)", () => {
-    const enlace = enlaceWhatsAppAbono(abonoParcial)!;
+    const factura = conAbonos([abonoDetalle(10000)]);
+    const enlace = enlaceWhatsAppAbono(factura, "a1", HOY)!;
     assert.ok(enlace.startsWith("https://wa.me/573015999565?text="));
-    assert.equal(decodeURIComponent(enlace.split("?text=")[1]), mensajeAbono(abonoParcial));
+    assert.equal(decodeURIComponent(enlace.split("?text=")[1]), mensajeAbono(factura, "a1", HOY));
   });
   it("null si el teléfono no es válido o el abono está anulado", () => {
-    assert.equal(enlaceWhatsAppAbono({ ...abonoParcial, factura: { ...abonoParcial.factura, clienteTelefono: "7234567" } }), null);
-    assert.equal(enlaceWhatsAppAbono({ ...abonoParcial, anulado: true }), null);
+    assert.equal(enlaceWhatsAppAbono(conAbonos([abonoDetalle(10000)], { clienteTelefono: "7234567" }), "a1", HOY), null);
+    assert.equal(enlaceWhatsAppAbono(conAbonos([abonoDetalle(10000, 1, { anulado: true })]), "a1", HOY), null);
+  });
+});
+
+describe("empresa del cliente", () => {
+  const conEmpresa = (f: FacturaDetalle) => ({ ...f, clienteEmpresa: "Almacenes Éxito" });
+
+  it("factura con empresa: «Empresa: X» en los datos del cliente, antes del detalle", () => {
+    const lineas = mensajeFactura(conEmpresa(conAbonos([]))).split("\n");
+    assert.match(lineas[1], /^Factura N° 000007/);
+    assert.equal(lineas[2], "Empresa: Almacenes Éxito");
+    assert.equal(lineas[3], "———");
+    assert.ok(lineas.includes("*Saldo pendiente: $ 140.000*"));
+  });
+
+  it("abono con empresa: también lleva la línea", () => {
+    const lineas = mensajeAbono(conEmpresa(conAbonos([abonoDetalle(10000)])), "a1", HOY)!.split("\n");
+    assert.equal(lineas[1], "Factura N° 000007");
+    assert.equal(lineas[2], "Empresa: Almacenes Éxito");
+    assert.equal(lineas[3], "———");
+  });
+
+  it("sin empresa (null o factura antigua): no aparece ni la etiqueta", () => {
+    assert.ok(!mensajeFactura(base).includes("Empresa"));
+    assert.ok(!mensajeFactura(conAbonos([])).includes("Empresa"));
+    assert.ok(!mensajeAbono(conAbonos([abonoDetalle(10000)]), "a1", HOY)!.includes("Empresa"));
   });
 });

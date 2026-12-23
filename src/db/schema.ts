@@ -232,6 +232,8 @@ export const clientes = pgTable(
     telefono: text("telefono").notNull(),
     direccion: text("direccion").notNull(),
     sector: text("sector").notNull(),
+    /** Donde trabaja el cliente (opcional, máx. 120 caracteres). Vacío se guarda como null. */
+    empresa: text("empresa"),
     /*
      * Columnas para el buscador de clientes (se recalculan en cada inserción y edición):
      *  - nombreBusqueda: nombre con normalizarTexto ("José Núñez" → "jose nunez").
@@ -243,6 +245,8 @@ export const clientes = pgTable(
     nombreBusqueda: text("nombre_busqueda").notNull().default(""),
     nombreCompacto: text("nombre_compacto").notNull().default(""),
     telefonoDigitos: text("telefono_digitos").notNull().default(""),
+    /** Empresa con normalizarTexto ("Almacenes Éxito" → "almacenes exito"), para buscar por empresa. */
+    empresaBusqueda: text("empresa_busqueda").notNull().default(""),
     creadoEn: creadoEn(),
     actualizadoEn: actualizadoEn(),
   },
@@ -276,6 +280,8 @@ export const facturas = pgTable(
     clienteTelefono: text("cliente_telefono").notNull(),
     clienteDireccion: text("cliente_direccion").notNull(),
     clienteSector: text("cliente_sector").notNull(),
+    /** Copia de la empresa del cliente el día de la venta (null si no tenía o si la factura es antigua). */
+    clienteEmpresa: text("cliente_empresa"),
     subtotal: integer("subtotal").notNull(),
     adicional: integer("adicional").notNull().default(0),
     descuento: integer("descuento").notNull().default(0),
@@ -733,6 +739,8 @@ export const cuotasRelations = relations(cuotas, ({ one }) => ({
 
 export const abonosRelations = relations(abonos, ({ one }) => ({
   factura: one(facturas, { fields: [abonos.facturaId], references: [facturas.id] }),
+  /** Quien recibió el abono (para "Atendido por" en el mensaje del abono). */
+  usuario: one(usuarios, { fields: [abonos.usuarioId], references: [usuarios.id] }),
 }));
 
 /* ------------------------------ Tipos útiles ----------------------------- */

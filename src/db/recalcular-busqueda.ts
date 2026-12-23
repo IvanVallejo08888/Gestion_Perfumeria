@@ -64,11 +64,12 @@ async function main() {
     let clientesCambiados = 0;
     const listaClientes = await db.select().from(clientes);
     for (const c of listaClientes) {
-      const campos = camposBusquedaCliente(c.nombre, c.telefono);
+      const campos = camposBusquedaCliente(c.nombre, c.telefono, c.empresa);
       if (
         campos.nombreBusqueda === c.nombreBusqueda &&
         campos.nombreCompacto === c.nombreCompacto &&
-        campos.telefonoDigitos === c.telefonoDigitos
+        campos.telefonoDigitos === c.telefonoDigitos &&
+        campos.empresaBusqueda === c.empresaBusqueda
       ) continue;
       await db.update(clientes).set(campos).where(eq(clientes.id, c.id));
       clientesCambiados++;

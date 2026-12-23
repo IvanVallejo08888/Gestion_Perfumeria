@@ -103,11 +103,13 @@ export function normalizarTelefono(valor: string): string {
  * Columnas de búsqueda de un cliente (tabla "clientes"). Se calculan SIEMPRE con esta
  * función al crear o editar un cliente, para que el buscador encuentre lo mismo en todos lados.
  */
-export function camposBusquedaCliente(nombre: string, telefono: string) {
+export function camposBusquedaCliente(nombre: string, telefono: string, empresa?: string | null) {
   return {
     nombreBusqueda: normalizarTexto(nombre),
     nombreCompacto: compactarTexto(nombre),
     telefonoDigitos: normalizarTelefono(telefono),
+    // Empresa normalizada igual que el nombre: "Almacenes Éxito" → "almacenes exito"
+    empresaBusqueda: normalizarTexto(empresa ?? ""),
   };
 }
 

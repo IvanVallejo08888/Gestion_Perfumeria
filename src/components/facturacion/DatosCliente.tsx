@@ -10,6 +10,7 @@
  *   de este local, con su propio historial.
  * - Si el servidor falla, se avisa para intentar de nuevo (no se da por "cliente nuevo").
  * El sector se elige de la lista del local; si la zona no está, el vendedor la agrega ahí mismo.
+ * La empresa es opcional: se llena sola al reconocer la cédula; si se deja vacía, se guarda sin empresa.
  */
 "use client";
 
@@ -35,7 +36,7 @@ import { UbicacionSector } from "./UbicacionSector";
 /** Cada campo ocupa 3 filas de la cuadrícula (etiqueta, campo, ayuda) y se alinea con su vecino. */
 const EN_FILA = "md:row-span-3 md:grid md:grid-rows-subgrid md:gap-y-0 md:[&>label]:self-end";
 
-export const CLIENTE_VACIO: ClienteDatos = { identificacion: "", nombre: "", telefono: "", direccion: "", empresa: "", sector: "" };
+export const CLIENTE_VACIO: ClienteDatos = { identificacion: "", nombre: "", telefono: "", direccion: "", sector: "", empresa: "" };
 
 interface Props {
   valor: ClienteDatos;
@@ -64,8 +65,7 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
   function aplicarCliente(cliente: ClienteDatos) {
     // Si su sector no está en la lista de este local, el selector queda vacío para que el vendedor elija uno
     const sectorVigente = sectores?.some((s) => s.nombre === cliente.sector);
-    // La empresa aún no se guarda en el cliente: se conserva lo que el vendedor ya escribió
-    onCambio({ ...cliente, empresa: valor.empresa ?? "", sector: sectorVigente ? cliente.sector : "" });
+    onCambio({ ...cliente, empresa: cliente.empresa ?? "", sector: sectorVigente ? cliente.sector : "" });
   }
 
   async function buscar(texto: string) {

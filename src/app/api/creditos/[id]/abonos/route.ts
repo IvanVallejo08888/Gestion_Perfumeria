@@ -1,6 +1,6 @@
 /**
  * POST /api/creditos/:id/abonos — Registrar un abono. Si el saldo llega a 0, el crédito queda COMPLETADO.
- * Devuelve { factura, abono }: la factura actualizada y el comprobante del abono recién creado.
+ * Devuelve { abonoId }: la pantalla pide de nuevo GET /api/facturas/:id para mostrar la factura actualizada.
  */
 import { comoVendedor, leerCuerpo, manejador, ok } from "@/lib/api";
 import { abonoSchema } from "@/lib/validaciones";

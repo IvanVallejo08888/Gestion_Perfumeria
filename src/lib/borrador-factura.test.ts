@@ -23,11 +23,6 @@ describe("leerBorrador", () => {
   it("lee un borrador válido", () => {
     assert.deepEqual(leerBorrador(JSON.stringify(base), AHORA), base);
   });
-  it("abre borradores guardados antes del campo empresa (queda vacía)", () => {
-    const { empresa: _sinEmpresa, ...clienteViejo } = base.cliente;
-    const viejo = leerBorrador(JSON.stringify({ ...base, cliente: clienteViejo }), AHORA);
-    assert.equal(viejo?.cliente.empresa, "");
-  });
   it("descarta texto dañado, de otra versión o vencido", () => {
     assert.equal(leerBorrador("{no es json", AHORA), null);
     assert.equal(leerBorrador(null, AHORA), null);
