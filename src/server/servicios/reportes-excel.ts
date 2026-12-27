@@ -20,6 +20,7 @@ import "server-only";
 import ExcelJS from "exceljs";
 import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { SIN_SECTOR } from "@/lib/cliente-factura";
 import { abonos, cuotas, facturaItems, facturas, locales, marcas, productos } from "@/db/schema";
 import { ETIQUETA_CATEGORIA, ETIQUETA_CONCENTRACION, ETIQUETA_GENERO } from "@/lib/clasificacion";
 import { cajaPorDia } from "@/lib/caja";
@@ -196,6 +197,11 @@ function hojaCartera(libro: ExcelJS.Workbook, cartera: FilaCartera[], conLocal: 
   for (const c of cartera) {
     const fila = hoja.addRow({
       ...c,
+      // Datos del cliente opcionales: vacío si no se escribió; sin sector = «Sin sector»
+      identificacion: c.identificacion ?? "",
+      telefono: c.telefono ?? "",
+      direccion: c.direccion ?? "",
+      sector: c.sector ?? SIN_SECTOR,
       numero: numeroFactura(c.numero),
       fechaVenta: fecha(c.creadoEn),
       proximaCuota: c.proximaCuota ? fecha(c.proximaCuota) : "—",
@@ -399,11 +405,11 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       fecha: fechaHora(f.creadoEn),
       tipo: f.tipo === "NORMAL" ? "Contado" : "Crédito",
       estado: f.estado === "COMPLETADA" ? "Completada" : "Pendiente",
-      identificacion: f.clienteIdentificacion,
+      identificacion: f.clienteIdentificacion ?? "",
       cliente: f.clienteNombre,
       empresa: f.clienteEmpresa ?? "",
-      telefono: f.clienteTelefono,
-      sector: f.clienteSector,
+      telefono: f.clienteTelefono ?? "",
+      sector: f.clienteSector ?? SIN_SECTOR,
       vendedor: f.vendedorNombre,
       subtotal: f.subtotal,
       adicional: f.adicional,
@@ -464,6 +470,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       numero: numeroFactura(a.numero),
       medioPago: textoMedioPago(a.medioPago),
       empresa: a.empresa ?? "",
+      identificacion: a.identificacion ?? "",
       nota: a.nota ?? "",
     })),
   );
@@ -610,7 +617,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       numero: numeroFactura(f.numero),
       fecha: fechaHora(f.creadoEn),
       tipo: f.tipo === "NORMAL" ? "Contado" : "Crédito",
-      identificacion: f.clienteIdentificacion,
+      identificacion: f.clienteIdentificacion ?? "",
       cliente: f.clienteNombre,
       total: f.total,
       motivo: f.motivoAnulacion ?? "",

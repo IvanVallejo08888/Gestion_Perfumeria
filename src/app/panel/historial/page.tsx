@@ -6,6 +6,7 @@
  * - "Eliminar venta" anula la factura (con motivo) y devuelve los productos al inventario.
  * - El filtro "Anuladas" muestra las ventas eliminadas, con el motivo, quién y cuándo.
  *   Las anuladas no aparecen en los demás filtros (tampoco en "Todas").
+ * - El filtro "Consumidor final" muestra solo las ventas hechas sin cédula (sin cliente registrado).
  */
 "use client";
 
@@ -29,9 +30,16 @@ const FILTROS = [
   { valor: "ANULADA", texto: "Anuladas" },
 ];
 
+/** Ventas con cliente registrado o sin él (se combina con el filtro de arriba). */
+const FILTROS_CLIENTE = [
+  { valor: "", texto: "Todos los clientes" },
+  { valor: "SIN_REGISTRO", texto: "Consumidor final (sin cédula)" },
+];
+
 export default function PaginaHistorial() {
   const avisos = useAvisos();
   const [estado, setEstado] = useState("COMPLETADA");
+  const [cliente, setCliente] = useState("");
   const [texto, setTexto] = useState("");
   const [detalleId, setDetalleId] = useState<string | null>(null);
   const [anularId, setAnularId] = useState<string | null>(null);
@@ -40,6 +48,7 @@ export default function PaginaHistorial() {
   const params = new URLSearchParams();
   if (estado) params.set("estado", estado);
   if (textoBuscado) params.set("q", textoBuscado);
+  if (cliente) params.set("cliente", cliente);
 
   const {
     items: facturas,
@@ -68,6 +77,9 @@ export default function PaginaHistorial() {
             onChange={(e) => setTexto(e.target.value)}
           />
           <GrupoOpciones etiqueta="Filtrar facturas" opciones={FILTROS} valor={estado} onCambio={setEstado} />
+        </div>
+        <div className="mt-4">
+          <GrupoOpciones etiqueta="Filtrar por cliente" opciones={FILTROS_CLIENTE} valor={cliente} onCambio={setCliente} />
         </div>
       </Tarjeta>
 

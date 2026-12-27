@@ -250,6 +250,48 @@ export const clienteSchema = z.object({
   empresa: textoOpcional("El nombre de la empresa", 120),
 });
 
+/**
+ * Un dato opcional del cliente en la factura: vacío (o solo espacios) = null y nunca bloquea.
+ * Si trae algo, se valida con `regla` (la misma del dato obligatorio).
+ */
+const opcionalCliente = (regla: z.ZodType<string, string>) =>
+  z
+    .string()
+    .optional()
+    .nullable()
+    .transform((v) => v?.trim() || null)
+    .pipe(z.union([z.null(), regla]));
+
+const textoLargoMax = (campo: string, max: number, genero: "m" | "f" = "m") =>
+  z.string().max(max, `${campo} es demasiado larg${genero === "f" ? "a" : "o"}.`);
+
+/**
+ * Datos del cliente en la FACTURA (venta de contado y crédito): TODOS opcionales.
+ *  - Cédula: si se escribe, solo números (5 a 15 dígitos) y se crea o actualiza el cliente.
+ *  - Sin cédula: lo que se escriba (nombre, celular…) queda solo en la copia de la factura.
+ *  - Nada escrito: la factura sale a nombre de «Consumidor final».
+ * Un campo vacío nunca bloquea; un dato mal escrito (por ejemplo un celular de 3 dígitos) sí.
+ * La pantalla Clientes sigue usando clienteSchema (allí los datos siguen siendo obligatorios).
+ */
+export const clienteFacturaSchema = z.object({
+  identificacion: opcionalCliente(
+    z
+      .string()
+      .transform(soloDigitos)
+      .pipe(z.string().regex(/^[0-9]{5,15}$/, "La cédula debe tener solo números (entre 5 y 15 dígitos).")),
+  ),
+  nombre: opcionalCliente(textoLargoMax("El nombre completo", 120)),
+  telefono: opcionalCliente(celularClienteSchema),
+  direccion: opcionalCliente(textoLargoMax("La dirección de residencia", 160, "f")),
+  sector: opcionalCliente(textoLargoMax("El sector", 80)),
+  empresa: opcionalCliente(textoLargoMax("El nombre de la empresa", 120)),
+});
+
+export type ClienteFactura = z.output<typeof clienteFacturaSchema>;
+
+/** Celular que se escribe al enviar por WhatsApp una factura que no lo tenía (se guarda solo en la factura). */
+export const telefonoFacturaSchema = z.object({ telefono: celularClienteSchema });
+
 /* --------------------------------- Facturas -------------------------------- */
 
 export const itemFacturaSchema = z.object({
@@ -280,7 +322,7 @@ const valoresPago = {
 export const crearFacturaSchema = z
   .object({
     tipo: z.enum(["NORMAL", "CREDITO"]),
-    cliente: clienteSchema,
+    cliente: clienteFacturaSchema,
     items: z.array(itemFacturaSchema).min(1, "Agrega al menos un producto a la factura."),
     adicional: dineroSchema("El pago adicional").default(0),
     descuento: dineroSchema("El descuento").default(0),
@@ -475,10 +517,12 @@ export const filtroDashboardSchema = z.object({
   localId: z.uuid("Selecciona un local válido.").optional(),
 });
 
-/** Créditos: búsqueda libre del cliente por identificación, celular o nombre (también acepta ?identificacion=). */
+/** Créditos: búsqueda libre por cédula, celular, nombre o número de factura (también acepta ?identificacion= y ?factura=). */
 export const filtroCreditosSchema = z.object({
   q: z.string().trim().max(100, "La búsqueda es demasiado larga.").optional(),
   identificacion: z.string().trim().max(30).optional(),
+  /** Un crédito por su id (botón «Ir a cobrar» de Notificaciones; sirve aunque no tenga cédula). */
+  factura: z.uuid("El crédito no existe.").optional(),
 });
 
 /** Convierte los parámetros de la dirección en objeto y descarta los vacíos. */

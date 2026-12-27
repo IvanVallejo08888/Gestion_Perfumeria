@@ -10,13 +10,19 @@ import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { clientes, cuotas, deudaCuotas, deudas, facturas, productos } from "@/db/schema";
 import { DIAS_AVISO_PAGO, nivelRecordatorio } from "@/lib/deudas";
-import { fecha, fechaHora, pesos } from "@/lib/formato";
+import { CONSUMIDOR_FINAL } from "@/lib/cliente-factura";
+import { fecha, fechaHora, numeroFactura, pesos } from "@/lib/formato";
 import type { Notificacion } from "@/tipos";
 
 /** Días de anticipación para avisar de un cobro próximo. */
 export const DIAS_AVISO_COBRO = 3;
 
 const UN_DIA = 24 * 60 * 60 * 1000;
+
+/** Nombre del cliente, o «Factura N° 000045 · Consumidor final» si la venta se hizo sin nombre. */
+function tituloCliente(c: { clienteNombre: string; facturaNumero: number }): string {
+  return c.clienteNombre === CONSUMIDOR_FINAL ? `Factura N° ${numeroFactura(c.facturaNumero)} · ${CONSUMIDOR_FINAL}` : c.clienteNombre;
+}
 
 export async function listarNotificaciones(localId: string): Promise<Notificacion[]> {
   const ahora = new Date();
@@ -28,17 +34,18 @@ export async function listarNotificaciones(localId: string): Promise<Notificacio
       numero: cuotas.numero,
       fechaVencimiento: cuotas.fechaVencimiento,
       pendiente: sql<number>`${cuotas.valor} - ${cuotas.valorPagado}`,
+      facturaId: facturas.id,
       facturaNumero: facturas.numero,
       clienteNombre: facturas.clienteNombre,
-      // Cédula ACTUAL del cliente (no la copia de la factura): el enlace "Ver créditos"
-      // sigue funcionando aunque la cédula se haya corregido después de la venta
+      // Cédula ACTUAL del cliente (null si la venta se hizo sin cédula)
       clienteIdentificacion: clientes.identificacion,
       clienteTelefono: facturas.clienteTelefono,
       totalCuotas: sql<number>`(select count(*)::int from cuotas c2 where c2.factura_id = ${facturas.id})`,
     })
     .from(cuotas)
     .innerJoin(facturas, eq(cuotas.facturaId, facturas.id))
-    .innerJoin(clientes, eq(facturas.clienteId, clientes.id))
+    // leftJoin: los créditos sin cliente registrado («Consumidor final») también avisan
+    .leftJoin(clientes, eq(facturas.clienteId, clientes.id))
     .where(
       and(
         eq(facturas.localId, localId),
@@ -59,10 +66,17 @@ export async function listarNotificaciones(localId: string): Promise<Notificacio
       id: `cuota-${c.id}`,
       tipo: "COBRO",
       nivel,
-      titulo: `${encabezado}: ${c.clienteNombre}`,
-      descripcion: `Cuota ${c.numero} de ${c.totalCuotas} · ${pesos(c.pendiente)} · Factura ${c.facturaNumero} · Tel. ${c.clienteTelefono}`,
+      titulo: `${encabezado}: ${tituloCliente(c)}`,
+      // El teléfono solo si se guardó
+      descripcion: [
+        `Cuota ${c.numero} de ${c.totalCuotas}`,
+        pesos(c.pendiente),
+        `Factura ${numeroFactura(c.facturaNumero)}`,
+        ...(c.clienteTelefono ? [`Tel. ${c.clienteTelefono}`] : []),
+      ].join(" · "),
       fecha: c.fechaVencimiento.toISOString(),
-      clienteIdentificacion: c.clienteIdentificacion,
+      clienteIdentificacion: c.clienteIdentificacion ?? undefined,
+      facturaId: c.facturaId,
     };
   });
 

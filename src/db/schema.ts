@@ -269,17 +269,20 @@ export const facturas = pgTable(
       .references(() => locales.id, { onDelete: "cascade" }),
     usuarioId: uuid("usuario_id").references(() => usuarios.id, { onDelete: "set null" }),
     vendedorNombre: text("vendedor_nombre").notNull(),
-    clienteId: uuid("cliente_id")
-      .notNull()
-      .references(() => clientes.id, { onDelete: "restrict" }),
-    // Copia de los datos del cliente en el momento de la venta
-    clienteIdentificacion: text("cliente_identificacion").notNull(),
+    /**
+     * Cliente registrado (solo si se escribió la cédula). null = venta sin cédula: los datos que
+     * se hayan escrito (nombre, celular…) quedan solo en la copia de la factura, sin crear cliente.
+     */
+    clienteId: uuid("cliente_id").references(() => clientes.id, { onDelete: "restrict" }),
+    // Copia de los datos del cliente en el momento de la venta (null = no se escribió ese dato)
+    clienteIdentificacion: text("cliente_identificacion"),
+    /** Siempre tiene valor: si no se escribió el nombre, se guarda «Consumidor final». */
     clienteNombre: text("cliente_nombre").notNull(),
     /** Nombre del cliente normalizado (sin tildes ni signos), para la búsqueda del historial. */
     clienteNombreBusqueda: text("cliente_nombre_busqueda").notNull().default(""),
-    clienteTelefono: text("cliente_telefono").notNull(),
-    clienteDireccion: text("cliente_direccion").notNull(),
-    clienteSector: text("cliente_sector").notNull(),
+    clienteTelefono: text("cliente_telefono"),
+    clienteDireccion: text("cliente_direccion"),
+    clienteSector: text("cliente_sector"),
     /** Copia de la empresa del cliente el día de la venta (null si no tenía o si la factura es antigua). */
     clienteEmpresa: text("cliente_empresa"),
     subtotal: integer("subtotal").notNull(),

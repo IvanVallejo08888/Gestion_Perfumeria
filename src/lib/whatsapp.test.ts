@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AbonoDetalle, FacturaDetalle } from "@/tipos";
 import { resumenPagosCredito } from "./pagos-credito";
-import { enlaceWhatsApp, enlaceWhatsAppAbono, etiquetaAbono, mensajeAbono, mensajeFactura, numeroWhatsApp } from "./whatsapp";
+import { enlaceConTexto, enlaceWhatsApp, enlaceWhatsAppAbono, etiquetaAbono, mensajeAbono, mensajeFactura, numeroWhatsApp } from "./whatsapp";
 
 const base: FacturaDetalle = {
   id: "f1",
@@ -297,5 +297,36 @@ describe("empresa del cliente", () => {
     assert.ok(!mensajeFactura(base).includes("Empresa"));
     assert.ok(!mensajeFactura(conAbonos([])).includes("Empresa"));
     assert.ok(!mensajeAbono(conAbonos([abonoDetalle(10000)]), "a1", HOY)!.includes("Empresa"));
+  });
+});
+
+describe("cliente opcional («Consumidor final»)", () => {
+  const sinCliente: FacturaDetalle = {
+    ...base,
+    clienteNombre: "Consumidor final",
+    clienteIdentificacion: null,
+    clienteTelefono: null,
+    clienteDireccion: null,
+    clienteSector: null,
+  };
+  it("saluda sin nombre y no escribe «Consumidor final» en el saludo", () => {
+    const texto = mensajeFactura(sinCliente);
+    assert.ok(texto.startsWith("¡Hola! Gracias por tu compra en Perfumería Centro"));
+    assert.ok(!texto.includes("Hola Consumidor"));
+  });
+  it("sin teléfono no hay enlace, pero se puede armar con un número escrito en el momento", () => {
+    assert.equal(enlaceWhatsApp(sinCliente), null);
+    const enlace = enlaceConTexto("300 123 4567", mensajeFactura(sinCliente));
+    assert.ok(enlace?.startsWith("https://wa.me/573001234567?text="));
+    assert.equal(enlaceConTexto(null, "hola"), null);
+  });
+  it("crédito sin cliente: el abono también saluda sin nombre", () => {
+    const credito = { ...creditoNuevo, clienteNombre: "Consumidor final", clienteTelefono: null };
+    const conAbono = {
+      ...credito,
+      abonos: [{ id: "a1", valor: 10000, medioPago: "EFECTIVO" as const, valorEfectivo: 10000, valorTransferencia: 0, nota: null, creadoEn: "2026-11-21T15:00:00.000Z", anulado: false, recibidoPor: null }],
+    };
+    assert.ok(mensajeAbono(conAbono, "a1")?.startsWith("¡Hola! Recibimos tu abono"));
+    assert.equal(enlaceWhatsAppAbono(conAbono, "a1"), null);
   });
 });

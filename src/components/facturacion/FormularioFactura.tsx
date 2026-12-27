@@ -20,7 +20,8 @@ import { cargarBorradorGuardado, cuotasVigentes, guardarBorradorFactura, reconci
 import { api, ErrorApi } from "@/lib/http";
 import { partirNombre } from "@/lib/productos";
 import { calcularPago } from "@/lib/pagos";
-import { clienteSchema } from "@/lib/validaciones";
+import { sinNombreNiTelefono } from "@/lib/cliente-factura";
+import { clienteFacturaSchema } from "@/lib/validaciones";
 import type { ClienteDatos, FacturaDetalle, MedioPago, NombreActivo, ProductoVenta, TipoFactura } from "@/tipos";
 import { Mensaje, Tarjeta } from "../ui/Basicos";
 import { Boton } from "../ui/Boton";
@@ -28,7 +29,7 @@ import { CampoDinero } from "../ui/Campo";
 import { diaYaPaso, revisarValoresCuotas } from "@/lib/cuotas";
 import { Desplegable } from "../ui/Desplegable";
 import { Icono } from "../ui/Icono";
-import { Modal } from "../ui/Modal";
+import { Confirmar, Modal } from "../ui/Modal";
 import { useAvisos } from "../ui/Avisos";
 import { BuscadorProductos } from "./BuscadorProductos";
 import { CLIENTE_VACIO, DatosCliente } from "./DatosCliente";
@@ -85,7 +86,8 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
 
   const consultaSectores = useConsulta<{ sectores: NombreActivo[] }>("/api/sectores");
   const sectores = consultaSectores.datos?.sectores ?? null;
-  const sinSectores = sectores?.length === 0;
+  /** Crédito sin nombre ni teléfono: se pide confirmar antes de registrarlo. */
+  const [confirmarSinDatos, setConfirmarSinDatos] = useState(false);
 
   /** El vendedor agregó una zona desde la factura: recargar la lista y dejarla elegida. */
   async function alAgregarSector(nombre: string) {
@@ -256,15 +258,20 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
   }
 
   /* -------------------------------- Registrar ------------------------------- */
-  async function registrar() {
+  /**
+   * Registra la factura. En un crédito sin nombre ni teléfono, primero se pide confirmación
+   * (después solo se encontraría por el número de factura); al confirmar se llama con confirmado = true.
+   */
+  async function registrar(confirmado = false) {
+    setConfirmarSinDatos(false);
     setErroresGenerales([]);
     setErrorCuotas("");
     setErrorPago("");
     // Se revisan TODOS los pasos y se listan juntos, para que la persona vea de una vez qué falta
     const errores: string[] = [];
 
-    // 1. Cliente
-    const validacion = clienteSchema.safeParse(cliente);
+    // 1. Cliente: todos los datos son opcionales, pero lo que se escriba debe estar bien
+    const validacion = clienteFacturaSchema.safeParse(cliente);
     if (!validacion.success) {
       const erroresCampos: Partial<Record<keyof ClienteDatos, string>> = {};
       for (const i of validacion.error.issues) {
@@ -272,11 +279,11 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
         if (!erroresCampos[campo]) erroresCampos[campo] = i.message;
       }
       setErroresCliente(erroresCampos);
-      errores.push("Paso 1: hay datos del cliente sin completar o con errores.");
-    } else if (!sectores?.some((s) => s.nombre === validacion.data.sector)) {
-      // El sector debe ser uno de los activos del local (el servidor lo vuelve a verificar)
-      setErroresCliente({ sector: "Elige un sector de la lista." });
-      errores.push(consultaSectores.error || "Paso 1: falta elegir el sector.");
+      errores.push("Paso 1: hay datos del cliente con errores.");
+    } else if (validacion.data.sector && !sectores?.some((s) => s.nombre === validacion.data.sector)) {
+      // El sector es opcional; si se eligió, debe ser uno de los activos del local (el servidor lo vuelve a verificar)
+      setErroresCliente({ sector: "Elige un sector de la lista o deja «Sin sector»." });
+      errores.push(consultaSectores.error || "Paso 1: el sector elegido ya no está en la lista.");
     } else {
       setErroresCliente({});
     }
@@ -323,6 +330,12 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
     }
 
     if (errores.length > 0 || !validacion.success) return setErroresGenerales(errores);
+
+    // Crédito sin nombre ni teléfono: confirmar antes de guardarlo
+    if (esCredito && !confirmado && sinNombreNiTelefono(validacion.data)) {
+      setConfirmarSinDatos(true);
+      return;
+    }
 
     setGuardando(true);
     try {
@@ -397,7 +410,7 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
       )}
 
       <Tarjeta>
-        <DatosCliente valor={cliente} onCambio={setCliente} errores={erroresCliente} sectores={sectores} onSectorAgregado={alAgregarSector} />
+        <DatosCliente tipo={tipo} valor={cliente} onCambio={setCliente} errores={erroresCliente} sectores={sectores} onSectorAgregado={alAgregarSector} />
       </Tarjeta>
 
       <Tarjeta>
@@ -538,20 +551,25 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
             <dd aria-live="polite">{pesos(total)}</dd>
           </div>
         </dl>
-        {sinSectores && (
-          <div className="mt-4">
-            <Mensaje tono="alerta">Falta el sector: agrégalo en «1. Datos del cliente» con el botón «Agregar sector».</Mensaje>
-          </div>
-        )}
         <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Boton variante="secundario" icono="basura" onClick={limpiar} disabled={guardando}>
             Limpiar todo
           </Boton>
-          <Boton onClick={registrar} cargando={guardando} disabled={sinSectores} icono="check" className="sm:min-w-72">
+          <Boton onClick={() => registrar()} cargando={guardando} icono="check" className="sm:min-w-72">
             {esCredito ? "Registrar crédito" : "Registrar factura"}
           </Boton>
         </div>
       </Tarjeta>
+
+      <Confirmar
+        abierto={confirmarSinDatos}
+        titulo="Crédito sin datos del cliente"
+        mensaje="Este crédito no tiene nombre ni teléfono del cliente. Después solo podrás encontrarlo por el número de factura. ¿Registrarlo de todas formas?"
+        textoCancelar="No, volver"
+        textoConfirmar="Sí, registrar"
+        onConfirmar={() => registrar(true)}
+        onCerrar={() => setConfirmarSinDatos(false)}
+      />
 
       {/* La factura se abre lista para compartir */}
       <Modal

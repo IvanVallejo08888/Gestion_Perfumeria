@@ -7,6 +7,7 @@
  * Lo abonado y el saldo salen SIEMPRE de factura.pagos (resumenPagosCredito, calculado por
  * el servidor con los abonos válidos), nunca de «total − saldo».
  */
+import { CONSUMIDOR_FINAL } from "./cliente-factura";
 import { fecha, fechaHora, hoyColombia, numeroFactura, pesos } from "./formato";
 import { resumenPagosCredito } from "./pagos-credito";
 import { textoMedioPago } from "./pagos";
@@ -22,15 +23,18 @@ const SEPARADOR = "———";
  * Convierte un teléfono al formato que pide wa.me: solo dígitos y con el indicativo 57.
  * Devuelve null si no es un celular colombiano válido.
  */
-export function numeroWhatsApp(telefono: string): string | null {
-  const digitos = telefono.replace(/\D/g, "");
+export function numeroWhatsApp(telefono: string | null | undefined): string | null {
+  const digitos = (telefono ?? "").replace(/\D/g, "");
   if (/^3\d{9}$/.test(digitos)) return `57${digitos}`;
   if (/^573\d{9}$/.test(digitos)) return digitos;
   return null;
 }
 
-/** Enlace wa.me con el texto listo, o null si el teléfono no es un celular válido. */
-function enlace(telefono: string, texto: string): string | null {
+/**
+ * Enlace wa.me con el texto listo, o null si el teléfono no es un celular válido (o no hay teléfono).
+ * Se usa también con un número escrito en el momento, cuando la factura no tiene celular.
+ */
+export function enlaceConTexto(telefono: string | null | undefined, texto: string): string | null {
   const numero = numeroWhatsApp(telefono);
   return numero ? `https://wa.me/${numero}?text=${encodeURIComponent(texto)}` : null;
 }
@@ -48,11 +52,16 @@ function lineaEmpresa(f: { clienteEmpresa: string | null }): string[] {
   return f.clienteEmpresa ? [`Empresa: ${f.clienteEmpresa}`] : [];
 }
 
+/** "¡Hola Ana!" o, si la venta es a «Consumidor final», solo "¡Hola!". */
+function saludo(f: { clienteNombre: string }): string {
+  return f.clienteNombre === CONSUMIDOR_FINAL ? "¡Hola!" : `¡Hola ${f.clienteNombre}!`;
+}
+
 /* -------------------------------- Factura -------------------------------- */
 
 export function mensajeFactura(f: FacturaDetalle): string {
   const lineas = [
-    `¡Hola ${f.clienteNombre}! Gracias por tu compra en ${f.local.nombre} 💜`,
+    `${saludo(f)} Gracias por tu compra en ${f.local.nombre} 💜`,
     `Factura N° ${numeroFactura(f.numero)} · ${fechaYHora(f.creadoEn)}`,
     // Datos del cliente: la empresa solo si la tiene
     ...lineaEmpresa(f),
@@ -84,7 +93,7 @@ export function mensajeFactura(f: FacturaDetalle): string {
 
 /** Enlace wa.me con el mensaje de la factura, o null si el teléfono de la factura no sirve. */
 export function enlaceWhatsApp(f: FacturaDetalle): string | null {
-  return enlace(f.clienteTelefono, mensajeFactura(f));
+  return enlaceConTexto(f.clienteTelefono, mensajeFactura(f));
 }
 
 /* --------------------------------- Abono --------------------------------- */
@@ -114,7 +123,7 @@ export function mensajeAbono(f: FacturaDetalle, abonoId: string, ahora: Date = n
   const p = resumenPagosCredito({ total: f.total, completadaEn: f.completadaEn }, f.abonos, abonoId);
 
   const lineas = [
-    `¡Hola ${f.clienteNombre}! Recibimos tu abono en ${f.local.nombre} 💜`,
+    `${saludo(f)} Recibimos tu abono en ${f.local.nombre} 💜`,
     `Factura N° ${numeroFactura(f.numero)}`,
     ...lineaEmpresa(f),
     SEPARADOR,
@@ -139,5 +148,5 @@ export function mensajeAbono(f: FacturaDetalle, abonoId: string, ahora: Date = n
 /** Enlace wa.me con el mensaje del abono, o null si el teléfono no sirve o el abono está anulado. */
 export function enlaceWhatsAppAbono(f: FacturaDetalle, abonoId: string, ahora: Date = new Date()): string | null {
   const texto = mensajeAbono(f, abonoId, ahora);
-  return texto ? enlace(f.clienteTelefono, texto) : null;
+  return texto ? enlaceConTexto(f.clienteTelefono, texto) : null;
 }

@@ -1,5 +1,6 @@
 /**
- * Servicio de créditos: búsqueda del cliente (ID, celular o nombre), abonos y fechas de cuotas.
+ * Servicio de créditos: búsqueda (cédula, celular, nombre o número de factura), abonos y fechas de cuotas.
+ * Los créditos sin cliente registrado («Consumidor final») se listan y se abonan igual que los demás.
  *
  * Al abonar:
  *  - El valor se aplica a las cuotas en orden (primero la más antigua).
@@ -33,6 +34,8 @@ function condicionBusquedaCliente(localId: string, texto: string): SQL | undefin
   const opciones: SQL[] = [ilike(facturas.clienteNombre, `%${escaparLike(texto)}%`)];
   const delCliente: SQL[] = [];
   const digitos = texto.replace(/\D/g, "");
+  // Número de factura: «45», «000045» o «N° 45» (así se encuentran también los créditos sin cédula ni nombre)
+  if (digitos && digitos.length <= 9 && /^[\sN°º#.:-]*\d+$/iu.test(texto.trim())) opciones.push(eq(facturas.numero, Number(digitos)));
   if (digitos) {
     const parecido = `%${digitos}%`;
     opciones.push(ilike(facturas.clienteIdentificacion, parecido));
@@ -55,12 +58,14 @@ function condicionBusquedaCliente(localId: string, texto: string): SQL | undefin
   return or(...opciones);
 }
 
-export async function listarCreditos(localId: string, busqueda?: string) {
+export async function listarCreditos(localId: string, busqueda?: string, facturaId?: string) {
   const condiciones = [eq(facturas.localId, localId), eq(facturas.tipo, "CREDITO"), eq(facturas.anulada, false)];
+  // Con facturaId (botón «Ir a cobrar» de Notificaciones): solo ese crédito, tenga o no cliente registrado.
   // Sin búsqueda: solo los créditos pendientes. Con búsqueda: todos los créditos de los clientes que coinciden.
   const texto = busqueda?.trim();
   const condicionCliente = texto ? condicionBusquedaCliente(localId, texto) : undefined;
-  if (condicionCliente) condiciones.push(condicionCliente);
+  if (facturaId) condiciones.push(eq(facturas.id, facturaId));
+  else if (condicionCliente) condiciones.push(condicionCliente);
   else condiciones.push(eq(facturas.estado, "PENDIENTE"));
 
   const lista = await db.query.facturas.findMany({

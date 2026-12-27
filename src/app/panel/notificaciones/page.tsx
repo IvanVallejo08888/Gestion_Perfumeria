@@ -87,9 +87,9 @@ export default function PaginaNotificaciones() {
                         <h3 className="mt-1 text-xl font-bold">{n.titulo}</h3>
                         <p className="text-lg text-texto-suave">{n.descripcion}</p>
                       </div>
-                      {n.clienteIdentificacion && (
+                      {n.facturaId && (
                         <Link
-                          href={`/panel/creditos?identificacion=${n.clienteIdentificacion}`}
+                          href={`/panel/creditos?factura=${n.facturaId}`}
                           className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-marca-700 px-5 text-lg font-bold text-white hover:bg-marca-800"
                         >
                           <Icono nombre="dinero" />

@@ -181,7 +181,7 @@ export const MANUAL: SeccionManual[] = [
         tipo: "numerada",
         items: [
           "En el menú toca **Facturación** y deja marcada la pestaña **Venta** («El cliente paga todo ahora»).",
-          "**Datos del cliente.** Llena los campos en este orden: **Nombre completo**, **Cédula**, **Número de celular** y **Dirección de residencia**. Si el cliente ya compró antes, al escribir su cédula el nombre, el celular, la dirección y el sector se llenan solos. Si es nuevo, complétalos y elige el **Sector** de la lista. Si la zona no está, toca **Agregar sector**, escribe el nombre y toca **Guardar y elegir**: queda elegida y guardada para las próximas ventas. En ventas a domicilio también puedes tocar **Usar mi ubicación**: el celular detecta el barrio donde estás y, al confirmar, queda como sector (la primera vez el navegador pide permiso para usar la ubicación; no se guarda tu ubicación, solo el nombre del barrio). **Empresa (opcional)** es donde trabaja el cliente: si la escribes, sale en la factura y en el WhatsApp; si la dejas vacía, no aparece.",
+          "**Datos del cliente (opcionales).** Si no llenas ninguno, la factura sale a nombre de **Consumidor final**. Si escribes la **Cédula**, el cliente queda registrado en **Clientes**; sin cédula, lo que escribas (por ejemplo el nombre o el celular) queda solo en esa factura. Los campos van en este orden: **Nombre completo**, **Cédula**, **Número de celular** y **Dirección de residencia**. Si el cliente ya compró antes, al escribir su cédula el nombre, el celular, la dirección y el sector se llenan solos. Si es nuevo, complétalos y, si quieres, elige el **Sector** de la lista. Si la zona no está, toca **Agregar sector**, escribe el nombre y toca **Guardar y elegir**: queda elegida y guardada para las próximas ventas. En ventas a domicilio también puedes tocar **Usar mi ubicación**: el celular detecta el barrio donde estás y, al confirmar, queda como sector (la primera vez el navegador pide permiso para usar la ubicación; no se guarda tu ubicación, solo el nombre del barrio). **Empresa (opcional)** es donde trabaja el cliente: si la escribes, sale en la factura y en el WhatsApp; si la dejas vacía, no aparece.",
           "**Productos.** Escribe parte del nombre o el código en **Buscar producto**. No importan mayúsculas ni tildes. Toca el botón **+** del perfume para agregarlo.",
           "Ajusta la cantidad con los botones **−** y **+**. Para sacar un perfume de la factura toca **Quitar**.",
           "**Opcional.** Abre **Aplicar descuento** para restar un valor, **Costo adicional** para sumar uno (por ejemplo el domicilio) o **Notas** para dejar un comentario en la factura.",
@@ -196,7 +196,7 @@ export const MANUAL: SeccionManual[] = [
         items: [
           "Cada perfume muestra su stock. Si dice **Sin stock**, no se puede vender; primero hay que agregar unidades en el inventario.",
           "No se pueden vender más unidades de las que hay.",
-          "El teléfono del cliente debe ser un celular de 10 dígitos para poder enviarle la factura por WhatsApp.",
+          "El teléfono del cliente debe ser un celular de 10 dígitos para poder enviarle la factura por WhatsApp. Si la factura no tiene celular, el botón aparece desactivado: escribe el número en el campo de abajo y toca **Enviar por WhatsApp**. Si marcas **Guardar este número en la factura**, queda guardado en esa factura.",
           "**Limpiar todo** borra lo que llevas escrito y deja la factura en blanco.",
           "Desde **Inventario** también se puede empezar: el botón **Vender** de un perfume abre Facturación con ese perfume ya agregado.",
         ],
@@ -217,7 +217,7 @@ export const MANUAL: SeccionManual[] = [
         tipo: "numerada",
         items: [
           "En **Facturación** toca la pestaña **Crédito** («El cliente paga en cuotas»).",
-          "Completa los **Datos del cliente** y agrega los **Productos**, igual que en la sección 4.",
+          "Completa los **Datos del cliente** y agrega los **Productos**, igual que en la sección 4. En un crédito los datos también son opcionales, pero escribe al menos el **nombre** y el **celular** para poder cobrarle y enviarle recordatorios. Si no escribes ninguno de los dos, la app te pide confirmar: después solo podrás encontrar ese crédito por el número de factura.",
           "En **Cuotas del crédito** escribe el **Número de cuotas** (un número entero de 1 a 60).",
           "Elige la **fecha** de cada cuota. Las cuotas nuevas aparecen con un mes de diferencia y puedes cambiar cualquier día; el cobro se recuerda ese día a las 10:00 a. m.",
           "Si el cliente pidió un día distinto para alguna cuota, cambia esa fecha en la lista de abajo.",
@@ -289,7 +289,7 @@ export const MANUAL: SeccionManual[] = [
       {
         tipo: "numerada",
         items: [
-          "Escribe la **Identificación del cliente** y toca **Buscar**. Aparecen sus créditos, pendientes y ya pagados.",
+          "Escribe la **cédula**, el **celular**, el **nombre** o el **número de factura** y toca **Buscar**. Aparecen los créditos que coinciden, pendientes y ya pagados. Los créditos sin datos del cliente salen como **Consumidor final** y se encuentran por el número de factura.",
           "Para volver a la lista completa toca **Ver todos los pendientes**.",
         ],
       },
@@ -341,7 +341,7 @@ export const MANUAL: SeccionManual[] = [
       {
         tipo: "parrafo",
         texto:
-          "**Historial de ventas** guarda todas las facturas del local y permite buscarlas por nombre del cliente, identificación o número de factura.",
+          "**Historial de ventas** guarda todas las facturas del local y permite buscarlas por nombre del cliente, identificación o número de factura. El filtro **Consumidor final (sin cédula)** muestra solo las ventas hechas sin cédula.",
       },
       {
         tipo: "numerada",
@@ -575,7 +575,7 @@ export const MANUAL: SeccionManual[] = [
       },
       {
         tipo: "parrafo",
-        texto: "**Ir a cobrar** abre **Créditos y abonos** con ese cliente ya buscado. **Actualizar** vuelve a consultar los avisos en el momento.",
+        texto: "**Ir a cobrar** abre **Créditos y abonos** con ese crédito ya abierto (también los de **Consumidor final**). **Actualizar** vuelve a consultar los avisos en el momento.",
       },
       { tipo: "subtitulo", texto: "Avisos en el celular o el computador" },
       {

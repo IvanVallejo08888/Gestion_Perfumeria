@@ -10,7 +10,7 @@
  *  - Editar sus datos (las facturas antiguas NO cambian: son el registro de la venta).
  */
 import "server-only";
-import { and, asc, count, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNotNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { clientes, facturaItems, facturas, sectores } from "@/db/schema";
 import { ApiError } from "@/lib/api";
@@ -82,7 +82,8 @@ function totalesPorCliente(localId: string) {
       ultimaCompra: sql<Date>`max(${facturas.creadoEn})`.as("ultima_compra"),
     })
     .from(facturas)
-    .where(and(eq(facturas.localId, localId), eq(facturas.anulada, false)))
+    // Solo ventas con cliente registrado: las de «Consumidor final» (sin cédula) no son de ningún cliente
+    .where(and(eq(facturas.localId, localId), eq(facturas.anulada, false), isNotNull(facturas.clienteId)))
     .groupBy(facturas.clienteId)
     .as("totales");
 }

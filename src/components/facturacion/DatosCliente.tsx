@@ -11,6 +11,10 @@
  * - Si el servidor falla, se avisa para intentar de nuevo (no se da por "cliente nuevo").
  * El sector se elige de la lista del local; si la zona no está, el vendedor la agrega ahí mismo.
  * La empresa es opcional: se llena sola al reconocer la cédula; si se deja vacía, se guarda sin empresa.
+ *
+ * TODOS los datos son opcionales (venta de contado y crédito): un campo vacío nunca bloquea el registro,
+ * pero lo que se escriba se valida (clienteFacturaSchema). Sin cédula no se crea cliente: lo escrito
+ * queda solo en la factura. Sin nombre, la factura sale a nombre de «Consumidor final».
  */
 "use client";
 
@@ -26,7 +30,7 @@ import {
   type RespuestaBusquedaCliente,
 } from "@/lib/busqueda-cliente";
 import { api } from "@/lib/http";
-import type { ClienteDatos, NombreActivo } from "@/tipos";
+import type { ClienteDatos, NombreActivo, TipoFactura } from "@/tipos";
 import { Mensaje } from "../ui/Basicos";
 import { Boton } from "../ui/Boton";
 import { Campo, Selector } from "../ui/Campo";
@@ -38,7 +42,16 @@ const EN_FILA = "md:row-span-3 md:grid md:grid-rows-subgrid md:gap-y-0 md:[&>lab
 
 export const CLIENTE_VACIO: ClienteDatos = { identificacion: "", nombre: "", telefono: "", direccion: "", sector: "", empresa: "" };
 
+/** Texto que va arriba de la sección, según el tipo de venta. */
+const AVISO_OPCIONAL: Record<TipoFactura, string> = {
+  NORMAL: "Los datos del cliente son opcionales. Si no los llenas, la factura sale a nombre de CONSUMIDOR FINAL.",
+  CREDITO:
+    "Los datos del cliente son opcionales, pero te recomendamos escribir al menos el nombre y el teléfono para poder cobrarle y enviarle recordatorios.",
+};
+
 interface Props {
+  /** Venta de contado o crédito (cambia el texto de ayuda de arriba). */
+  tipo: TipoFactura;
   valor: ClienteDatos;
   onCambio: (c: ClienteDatos) => void;
   errores: Partial<Record<keyof ClienteDatos, string>>;
@@ -48,7 +61,7 @@ interface Props {
   onSectorAgregado: (nombre: string) => Promise<void> | void;
 }
 
-export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgregado }: Props) {
+export function DatosCliente({ tipo, valor, onCambio, errores, sectores, onSectorAgregado }: Props) {
   const [estado, setEstado] = useState<EstadoBusquedaCliente>("");
   /** Datos del cliente encontrado en otro local, esperando que el vendedor acepte usarlos. */
   const [deOtroLocal, setDeOtroLocal] = useState<ClienteDatos | null>(null);
@@ -116,6 +129,7 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
   return (
     <fieldset className="grid items-start gap-5 md:grid-cols-2">
       <legend className="titulo-seccion mb-3 text-2xl font-bold">1. Datos del cliente</legend>
+      <p className="text-lg md:col-span-2">{AVISO_OPCIONAL[tipo]}</p>
       <Campo
         className="md:col-span-2"
         etiqueta="Nombre completo"
@@ -123,7 +137,6 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
         value={valor.nombre}
         onChange={(e) => cambiar("nombre", e.target.value)}
         error={errores.nombre}
-        obligatorio
       />
       {/* Cédula y celular en la misma fila (en celular, uno debajo del otro) */}
       <div className="grid gap-3 md:col-span-2">
@@ -152,7 +165,6 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
             }}
             error={errores.identificacion ?? (estado === "error" ? AYUDA_IDENTIFICACION.error : undefined)}
             ayuda={AYUDA_IDENTIFICACION[estado]}
-            obligatorio
           />
           <Campo
             etiqueta="Número de celular"
@@ -162,7 +174,6 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
             value={valor.telefono}
             onChange={(e) => cambiar("telefono", e.target.value)}
             error={errores.telefono}
-            obligatorio
           />
         </div>
         {deOtroLocal && estado === "otro-local" && (
@@ -190,7 +201,6 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
         onChange={(e) => cambiar("direccion", e.target.value)}
         error={errores.direccion}
         ayuda="Ejemplo: Calle 18 #25-30, barrio Las Cuadras"
-        obligatorio
       />
       {/*
         Empresa y sector en la misma fila (en celular, uno debajo del otro). Con subgrid, la etiqueta,
@@ -211,7 +221,7 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
         {sectores?.length === 0 ? (
           <div className="md:row-span-3 md:self-end">
             <Mensaje tono="alerta" titulo="Sector">
-              Este local aún no tiene sectores. Agrega la zona del cliente con el botón de abajo.
+              Este local aún no tiene sectores. Si quieres, agrega la zona del cliente con el botón de abajo.
             </Mensaje>
           </div>
         ) : (
@@ -222,9 +232,8 @@ export function DatosCliente({ valor, onCambio, errores, sectores, onSectorAgreg
             value={sectores?.some((s) => s.nombre === valor.sector) ? valor.sector : ""}
             onChange={(e) => cambiar("sector", e.target.value)}
             error={errores.sector}
-            obligatorio
           >
-            <option value="">{sectores ? "Elige un sector" : "Cargando sectores…"}</option>
+            <option value="">{sectores ? "Sin sector" : "Cargando sectores…"}</option>
             {sectores?.map((s) => (
               <option key={s.id} value={s.nombre}>
                 {s.nombre}
