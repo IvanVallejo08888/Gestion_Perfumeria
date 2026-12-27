@@ -269,20 +269,28 @@ export const facturas = pgTable(
       .references(() => locales.id, { onDelete: "cascade" }),
     usuarioId: uuid("usuario_id").references(() => usuarios.id, { onDelete: "set null" }),
     vendedorNombre: text("vendedor_nombre").notNull(),
-    clienteId: uuid("cliente_id")
-      .notNull()
-      .references(() => clientes.id, { onDelete: "restrict" }),
-    // Copia de los datos del cliente en el momento de la venta
-    clienteIdentificacion: text("cliente_identificacion").notNull(),
+    /**
+     * Cliente registrado (solo si se escribió la cédula). null = venta sin cédula: los datos que
+     * se hayan escrito (nombre, celular…) quedan solo en la copia de la factura, sin crear cliente.
+     */
+    clienteId: uuid("cliente_id").references(() => clientes.id, { onDelete: "restrict" }),
+    // Copia de los datos del cliente en el momento de la venta (null = no se escribió ese dato)
+    clienteIdentificacion: text("cliente_identificacion"),
+    /** Siempre tiene valor: si no se escribió el nombre, se guarda «Consumidor final». */
     clienteNombre: text("cliente_nombre").notNull(),
     /** Nombre del cliente normalizado (sin tildes ni signos), para la búsqueda del historial. */
     clienteNombreBusqueda: text("cliente_nombre_busqueda").notNull().default(""),
-    clienteTelefono: text("cliente_telefono").notNull(),
-    clienteDireccion: text("cliente_direccion").notNull(),
-    clienteSector: text("cliente_sector").notNull(),
+    clienteTelefono: text("cliente_telefono"),
+    clienteDireccion: text("cliente_direccion"),
+    clienteSector: text("cliente_sector"),
     /** Copia de la empresa del cliente el día de la venta (null si no tenía o si la factura es antigua). */
     clienteEmpresa: text("cliente_empresa"),
     subtotal: integer("subtotal").notNull(),
+    /**
+     * Subtotal = suma de los precios del INVENTARIO (sin el adicional). Total = subtotal + adicional − descuento.
+     * Adicional: total del costo adicional, SOLO para uso interno y reportes. Desde el reparto, el cliente no lo
+     * ve: va sumado dentro del precio de los productos (factura_items.precioUnitario).
+     */
     adicional: integer("adicional").notNull().default(0),
     descuento: integer("descuento").notNull().default(0),
     total: integer("total").notNull(),
@@ -326,9 +334,18 @@ export const facturaItems = pgTable("factura_items", {
     .references(() => facturas.id, { onDelete: "cascade" }),
   productoId: uuid("producto_id").references(() => productos.id, { onDelete: "set null" }),
   nombreProducto: text("nombre_producto").notNull(),
+  /**
+   * Precio FINAL por unidad: el del inventario más el costo adicional repartido (repartirAdicional).
+   * Es lo que ve el cliente. En facturas anteriores al reparto es igual a precioLista.
+   */
   precioUnitario: integer("precio_unitario").notNull(),
   cantidad: integer("cantidad").notNull(),
+  /** precioUnitario × cantidad (lo cobrado por esta línea, con el adicional incluido). */
   subtotal: integer("subtotal").notNull(),
+  /** Precio del inventario el día de la venta (uso interno y reportes; el cliente no lo ve). */
+  precioLista: integer("precio_lista").notNull().default(0),
+  /** Costo adicional sumado a cada unidad (uso interno y reportes; 0 en facturas anteriores al reparto). */
+  adicionalUnitario: integer("adicional_unitario").notNull().default(0),
   // Copia de la clasificación al momento de la venta (null en facturas anteriores → "Sin categoría")
   marcaNombre: text("marca_nombre"),
   tipo: tipoProductoEnum("tipo"),

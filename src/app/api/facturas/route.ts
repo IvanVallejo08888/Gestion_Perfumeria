@@ -1,5 +1,5 @@
 /**
- * GET /api/facturas?estado=&tipo=&q=&pagina= — Historial de ventas del local.
+ * GET /api/facturas?estado=&tipo=&q=&pagina=&cliente= (cliente=SIN_REGISTRO: solo «Consumidor final») — Historial de ventas del local.
  * POST /api/facturas — Registrar factura normal o de crédito (descuenta el inventario).
  */
 import { comoVendedor, leerCuerpo, manejador, ok } from "@/lib/api";
@@ -15,6 +15,7 @@ export const GET = manejador("VENDEDOR", async ({ req, usuario }) => {
       tipo: p.get("tipo") ?? undefined,
       texto: p.get("q") ?? undefined,
       pagina: Number(p.get("pagina") ?? 1) || 1,
+      cliente: p.get("cliente") ?? undefined,
     }),
   );
 });

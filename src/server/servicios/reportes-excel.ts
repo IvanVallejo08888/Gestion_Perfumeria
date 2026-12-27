@@ -18,8 +18,9 @@
  */
 import "server-only";
 import ExcelJS from "exceljs";
-import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
+import { SIN_SECTOR } from "@/lib/cliente-factura";
 import { abonos, cuotas, facturaItems, facturas, locales, marcas, productos } from "@/db/schema";
 import { ETIQUETA_CATEGORIA, ETIQUETA_CONCENTRACION, ETIQUETA_GENERO } from "@/lib/clasificacion";
 import { cajaPorDia } from "@/lib/caja";
@@ -29,6 +30,7 @@ import { textoMedioPago, textoMedioPagoGasto } from "@/lib/pagos";
 import { movimientosCaja } from "./caja";
 import { resumenesPagosCredito } from "./creditos";
 import { deudasParaReporte, pagosDeudasParaReporte } from "./deudas";
+import { CLAVE_SIN_CATEGORIA } from "@/lib/dashboard";
 import { ventasPorCategoria, type VentasPorCategoria } from "./dashboard";
 import { obtenerEstadisticas } from "./estadisticas";
 import { gastosDelPeriodo } from "./gastos";
@@ -119,6 +121,8 @@ async function obtenerCartera(localId?: string) {
         direccion: facturas.clienteDireccion,
         sector: facturas.clienteSector,
         vendedor: facturas.vendedorNombre,
+        // Uso interno: el costo adicional del crédito (ya va incluido en el total)
+        adicional: facturas.adicional,
         total: facturas.total,
         completadaEn: facturas.completadaEn,
       })
@@ -169,6 +173,83 @@ async function obtenerCartera(localId?: string) {
 
 type FilaCartera = Awaited<ReturnType<typeof obtenerCartera>>[number];
 
+/**
+ * Una fila por producto vendido en el periodo, con el precio de lista, lo sumado por unidad (costo
+ * adicional repartido) y el precio cobrado. Uso interno del dueño: el cliente nunca ve el adicional.
+ */
+function detalleProductos(enPeriodo: SQL | undefined) {
+  return db
+    .select({
+      numero: facturas.numero,
+      creadoEn: facturas.creadoEn,
+      tipo: facturas.tipo,
+      cliente: facturas.clienteNombre,
+      producto: facturaItems.nombreProducto,
+      cantidad: facturaItems.cantidad,
+      precioLista: facturaItems.precioLista,
+      adicionalUnitario: facturaItems.adicionalUnitario,
+      precioCobrado: facturaItems.precioUnitario,
+      subtotal: facturaItems.subtotal,
+    })
+    .from(facturaItems)
+    .innerJoin(facturas, eq(facturaItems.facturaId, facturas.id))
+    .where(enPeriodo)
+    .orderBy(asc(facturas.creadoEn), asc(facturas.numero));
+}
+
+/** Costo adicional repartido por marca (misma agrupación que el corte «Marca»: sin importar mayúsculas). */
+async function adicionalPorMarca({ localId, anio, mes }: { localId?: string; anio: number; mes?: number }) {
+  const { inicio, fin } = rangoPeriodo(anio, mes);
+  const filas = await db
+    .select({
+      clave: sql<string | null>`lower(${facturaItems.marcaNombre})`,
+      adicional: sql<number>`coalesce(sum(${facturaItems.adicionalUnitario} * ${facturaItems.cantidad}), 0)::int`,
+    })
+    .from(facturaItems)
+    .innerJoin(facturas, eq(facturaItems.facturaId, facturas.id))
+    .where(and(localId ? eq(facturas.localId, localId) : undefined, eq(facturas.anulada, false), gte(facturas.creadoEn, inicio), lt(facturas.creadoEn, fin)))
+    .groupBy(sql`1`);
+  return new Map(filas.map((f) => [f.clave, Number(f.adicional)]));
+}
+
+type FilaDetalle = Awaited<ReturnType<typeof detalleProductos>>[number];
+
+function hojaDetalleProductos(libro: ExcelJS.Workbook, filas: FilaDetalle[], periodo: string) {
+  const hoja = libro.addWorksheet("Detalle de productos");
+  hoja.columns = [
+    { header: "N° factura", key: "numero", width: 12 },
+    { header: "Fecha", key: "fecha", width: 22 },
+    { header: "Tipo", key: "tipo", width: 12 },
+    { header: "Cliente", key: "cliente", width: 26 },
+    { header: "Producto", key: "producto", width: 46 },
+    { header: "Cantidad", key: "cantidad", width: 10 },
+    { header: "Precio de lista", key: "precioLista", width: 15, style: { numFmt: FORMATO_PESOS } },
+    { header: "Adicional por unidad", key: "adicionalUnitario", width: 15, style: { numFmt: FORMATO_PESOS } },
+    { header: "Precio cobrado", key: "precioCobrado", width: 15, style: { numFmt: FORMATO_PESOS } },
+    { header: "Subtotal cobrado", key: "subtotal", width: 16, style: { numFmt: FORMATO_PESOS } },
+  ];
+  hoja.addRows(
+    filas.map((f) => ({
+      ...f,
+      numero: numeroFactura(f.numero),
+      fecha: fechaHora(f.creadoEn),
+      tipo: f.tipo === "NORMAL" ? "Contado" : "Crédito",
+    })),
+  );
+  estilizarEncabezado(hoja);
+  if (filas.length) {
+    agregarTotal(hoja, {
+      numero: `TOTAL (${filas.length} líneas)`,
+      cantidad: sumarCampo(filas, (f) => f.cantidad),
+      subtotal: sumarCampo(filas, (f) => f.subtotal),
+    });
+  }
+  nota(
+    hoja,
+    `Periodo: ${periodo} · Uso interno: el cliente solo ve el precio cobrado · Facturas anteriores al reparto: precio de lista = precio cobrado y su costo adicional está solo en la hoja «Facturas»`,
+  );
+}
+
 /* ============================ Hojas ============================ */
 
 function hojaCartera(libro: ExcelJS.Workbook, cartera: FilaCartera[], conLocal: boolean) {
@@ -184,6 +265,7 @@ function hojaCartera(libro: ExcelJS.Workbook, cartera: FilaCartera[], conLocal: 
     { header: "Dirección", key: "direccion", width: 26 },
     { header: "Sector", key: "sector", width: 18 },
     { header: "Vendedor", key: "vendedor", width: 22 },
+    { header: "Costo adicional", key: "adicional", width: 15, style: { numFmt: FORMATO_PESOS } },
     { header: "Total crédito", key: "total", width: 15, style: { numFmt: FORMATO_PESOS } },
     { header: "Abonado", key: "abonado", width: 15, style: { numFmt: FORMATO_PESOS } },
     { header: "Saldo pendiente", key: "saldo", width: 15, style: { numFmt: FORMATO_PESOS } },
@@ -196,6 +278,11 @@ function hojaCartera(libro: ExcelJS.Workbook, cartera: FilaCartera[], conLocal: 
   for (const c of cartera) {
     const fila = hoja.addRow({
       ...c,
+      // Datos del cliente opcionales: vacío si no se escribió; sin sector = «Sin sector»
+      identificacion: c.identificacion ?? "",
+      telefono: c.telefono ?? "",
+      direccion: c.direccion ?? "",
+      sector: c.sector ?? SIN_SECTOR,
       numero: numeroFactura(c.numero),
       fechaVenta: fecha(c.creadoEn),
       proximaCuota: c.proximaCuota ? fecha(c.proximaCuota) : "—",
@@ -207,6 +294,7 @@ function hojaCartera(libro: ExcelJS.Workbook, cartera: FilaCartera[], conLocal: 
   estilizarEncabezado(hoja);
   agregarTotal(hoja, {
     [conLocal ? "local" : "numero"]: `TOTAL (${cartera.length} créditos)`,
+    adicional: sumarCampo(cartera, (c) => c.adicional),
     total: sumarCampo(cartera, (c) => c.total),
     abonado: sumarCampo(cartera, (c) => c.abonado),
     saldo: sumarCampo(cartera, (c) => c.saldo),
@@ -215,7 +303,7 @@ function hojaCartera(libro: ExcelJS.Workbook, cartera: FilaCartera[], conLocal: 
   });
   nota(
     hoja,
-    `Estado de la cartera al ${fechaHora(new Date())} · Rojo = más de 30 días de atraso · Amarillo = tiene cuotas vencidas`,
+    `Estado de la cartera al ${fechaHora(new Date())} · Rojo = más de 30 días de atraso · Amarillo = tiene cuotas vencidas · Costo adicional = uso interno (va incluido en el total y el cliente no lo ve)`,
   );
 }
 
@@ -239,6 +327,8 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
     cartera,
     inventario,
     categorias,
+    detalle,
+    adicionalMarcas,
     ventasAnuladas,
     gastosEliminados,
     deudasReporte,
@@ -254,7 +344,9 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
         marca: sql<string>`coalesce(max(${facturaItems.marcaNombre}), '')`,
         contenidoMl: sql<number | null>`max(${facturaItems.contenidoMl})`,
         cantidad: sql<number>`sum(${facturaItems.cantidad})::int`,
+        // Valor COBRADO (con el adicional repartido) y, de eso, cuánto fue costo adicional
         total: sql<number>`sum(${facturaItems.subtotal})::int`,
+        adicional: sql<number>`sum(${facturaItems.adicionalUnitario} * ${facturaItems.cantidad})::int`,
       })
       .from(facturaItems)
       .innerJoin(facturas, eq(facturaItems.facturaId, facturas.id))
@@ -321,6 +413,8 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       .where(and(eq(productos.localId, localId), eq(productos.activo, true)))
       .orderBy(asc(productos.nombreCompleto)),
     ventasPorCategoria({ localId, anio, mes }),
+    detalleProductos(enPeriodo),
+    adicionalPorMarca({ localId, anio, mes }),
     db.select().from(facturas).where(and(delPeriodo, eq(facturas.anulada, true))).orderBy(asc(facturas.creadoEn)),
     gastosDelPeriodo(localId, anio, mes, true),
     deudasParaReporte(localId, rangoDias(anio, mes).desde, rangoDias(anio, mes).hasta),
@@ -381,8 +475,8 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
     { header: "Teléfono", key: "telefono", width: 15 },
     { header: "Sector", key: "sector", width: 18 },
     { header: "Vendedor", key: "vendedor", width: 22 },
-    { header: "Subtotal", key: "subtotal", width: 15, style: { numFmt: FORMATO_PESOS } },
-    { header: "Adicional", key: "adicional", width: 13, style: { numFmt: FORMATO_PESOS } },
+    { header: "Subtotal (precio de lista)", key: "subtotal", width: 15, style: { numFmt: FORMATO_PESOS } },
+    { header: "Costo adicional", key: "adicional", width: 13, style: { numFmt: FORMATO_PESOS } },
     { header: "Descuento", key: "descuento", width: 13, style: { numFmt: FORMATO_PESOS } },
     { header: "Total", key: "total", width: 15, style: { numFmt: FORMATO_PESOS } },
     { header: "Saldo pendiente", key: "saldo", width: 15, style: { numFmt: FORMATO_PESOS } },
@@ -399,11 +493,11 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       fecha: fechaHora(f.creadoEn),
       tipo: f.tipo === "NORMAL" ? "Contado" : "Crédito",
       estado: f.estado === "COMPLETADA" ? "Completada" : "Pendiente",
-      identificacion: f.clienteIdentificacion,
+      identificacion: f.clienteIdentificacion ?? "",
       cliente: f.clienteNombre,
       empresa: f.clienteEmpresa ?? "",
-      telefono: f.clienteTelefono,
-      sector: f.clienteSector,
+      telefono: f.clienteTelefono ?? "",
+      sector: f.clienteSector ?? SIN_SECTOR,
       vendedor: f.vendedorNombre,
       subtotal: f.subtotal,
       adicional: f.adicional,
@@ -435,13 +529,18 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
     { header: "Marca", key: "marca", width: 20 },
     { header: "Contenido (ml)", key: "contenidoMl", width: 14 },
     { header: "Unidades vendidas", key: "cantidad", width: 18 },
-    { header: "Valor vendido", key: "total", width: 20, style: { numFmt: FORMATO_PESOS } },
+    { header: "Valor cobrado", key: "total", width: 20, style: { numFmt: FORMATO_PESOS } },
+    { header: "De los cuales adicional", key: "adicional", width: 20, style: { numFmt: FORMATO_PESOS } },
   ];
   hojaProductos.addRows(productosVendidos);
   estilizarEncabezado(hojaProductos);
+  nota(hojaProductos, "Valor cobrado = lo que pagó el cliente por el producto, con el costo adicional repartido incluido (uso interno).");
+
+  /* ---------- Detalle de productos: precio de lista, adicional por unidad y precio cobrado ---------- */
+  hojaDetalleProductos(libro, detalle, periodo);
 
   /* ---------- Ventas por categoría (mismos cortes del dashboard) ---------- */
-  hojaVentasPorCategoria(libro, categorias, periodo);
+  hojaVentasPorCategoria(libro, categorias, periodo, adicionalMarcas);
 
   /* ---------- Hoja 4: Abonos ---------- */
   const hojaAbonos = libro.addWorksheet("Abonos");
@@ -464,6 +563,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       numero: numeroFactura(a.numero),
       medioPago: textoMedioPago(a.medioPago),
       empresa: a.empresa ?? "",
+      identificacion: a.identificacion ?? "",
       nota: a.nota ?? "",
     })),
   );
@@ -610,7 +710,7 @@ export async function generarReporteExcel(localId: string, anio: number, mes?: n
       numero: numeroFactura(f.numero),
       fecha: fechaHora(f.creadoEn),
       tipo: f.tipo === "NORMAL" ? "Contado" : "Crédito",
-      identificacion: f.clienteIdentificacion,
+      identificacion: f.clienteIdentificacion ?? "",
       cliente: f.clienteNombre,
       total: f.total,
       motivo: f.motivoAnulacion ?? "",
@@ -781,14 +881,21 @@ function hojaCajaDiaria(libro: ExcelJS.Workbook, caja: Awaited<ReturnType<typeof
   );
 }
 
-function hojaVentasPorCategoria(libro: ExcelJS.Workbook, categorias: VentasPorCategoria, periodo: string) {
+function hojaVentasPorCategoria(
+  libro: ExcelJS.Workbook,
+  categorias: VentasPorCategoria,
+  periodo: string,
+  /** Costo adicional por marca (clave = marca en minúsculas, null = sin marca). */
+  adicionalMarcas: Map<string | null, number>,
+) {
   const hoja = libro.addWorksheet("Ventas por categoría");
   hoja.columns = [
     { header: "Corte", key: "corte", width: 16 },
     { header: "Categoría", key: "categoria", width: 32 },
     { header: "Unidades vendidas", key: "unidades", width: 18 },
-    { header: "Valor vendido", key: "valor", width: 20, style: { numFmt: FORMATO_PESOS } },
+    { header: "Valor cobrado", key: "valor", width: 20, style: { numFmt: FORMATO_PESOS } },
     { header: "% del valor", key: "porcentaje", width: 12, style: { numFmt: "0.0%" } },
+    { header: "De los cuales adicional (marca)", key: "adicional", width: 20, style: { numFmt: FORMATO_PESOS } },
   ];
   const cortes = [
     { corte: "Público", filas: categorias.porPublico },
@@ -801,14 +908,16 @@ function hojaVentasPorCategoria(libro: ExcelJS.Workbook, categorias: VentasPorCa
   const totalValor = sumarCampo(categorias.porPublico, (c) => c.valor);
   for (const { corte, filas } of cortes) {
     for (const c of filas) {
-      hoja.addRow({ corte, categoria: c.etiqueta, unidades: c.unidades, valor: c.valor, porcentaje: totalValor ? c.valor / totalValor : 0 });
+      // «De los cuales adicional» solo en el corte por marca (la clave de la marca es su nombre en minúsculas)
+      const adicional = corte === "Marca" ? (adicionalMarcas.get(c.clave === CLAVE_SIN_CATEGORIA ? null : c.clave) ?? 0) : undefined;
+      hoja.addRow({ corte, categoria: c.etiqueta, unidades: c.unidades, valor: c.valor, porcentaje: totalValor ? c.valor / totalValor : 0, adicional });
     }
   }
   estilizarEncabezado(hoja);
   agregarTotal(hoja, { corte: "TOTAL", categoria: "Cada corte suma este total", unidades: totalUnidades, valor: totalValor, porcentaje: totalValor ? 1 : 0 });
   nota(
     hoja,
-    `Periodo: ${periodo} · La categoría es la que tenía cada producto el día de la venta · «Sin categoría» = ventas anteriores a la clasificación · Valor = productos vendidos (sin descuentos ni costos adicionales)`,
+    `Periodo: ${periodo} · La categoría es la que tenía cada producto el día de la venta · «Sin categoría» = ventas anteriores a la clasificación · Valor cobrado = productos vendidos con el costo adicional repartido incluido (sin descuentos)`,
   );
 }
 
@@ -816,10 +925,11 @@ function hojaVentasPorCategoria(libro: ExcelJS.Workbook, categorias: VentasPorCa
 
 export async function generarReporteConsolidado(anio: number, mes?: number) {
   const listaLocales = await listarLocales();
-  const [estadisticas, cartera, categorias] = await Promise.all([
+  const [estadisticas, cartera, categorias, adicionalMarcas] = await Promise.all([
     Promise.all(listaLocales.map((l) => obtenerEstadisticas(l.id, anio))),
     obtenerCartera(),
     ventasPorCategoria({ anio, mes }),
+    adicionalPorMarca({ anio, mes }),
   ]);
 
   const libro = nuevoLibro();
@@ -877,7 +987,7 @@ export async function generarReporteConsolidado(anio: number, mes?: number) {
   nota(hoja, `Periodo: ${textoPeriodo(anio, mes)} · Créditos, saldo por cobrar y deudas por pagar al día de hoy · Generado: ${fechaHora(new Date())}`);
 
   /* ---------- Hoja 2: Ventas por categoría de todos los locales ---------- */
-  hojaVentasPorCategoria(libro, categorias, textoPeriodo(anio, mes));
+  hojaVentasPorCategoria(libro, categorias, textoPeriodo(anio, mes), adicionalMarcas);
 
   /* ---------- Hoja 3: Cartera de todos los locales ---------- */
   hojaCartera(libro, cartera, true);

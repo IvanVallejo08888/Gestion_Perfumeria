@@ -106,6 +106,27 @@
       "when": 1797006433977,
       "tag": "0014_empresa_cliente",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798399393846,
+      "tag": "0015_cliente_opcional",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798400227807,
+      "tag": "0016_reparto_adicional",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798400230578,
+      "tag": "0017_precio_lista_existente",
+      "breakpoints": true
     }
   ]
 }

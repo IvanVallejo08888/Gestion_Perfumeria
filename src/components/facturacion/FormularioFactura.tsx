@@ -4,7 +4,8 @@
  * Pasos que ve la persona:
  *   1. Datos del cliente.
  *   2. Productos (lista siempre visible, con filtro y control de stock).
- *   · Secciones desplegables: descuento, costo adicional y notas.
+ *   · Secciones desplegables: descuento, costo adicional y notas. El costo adicional se reparte dentro del
+ *     precio de los productos (repartirAdicional): aquí la vendedora ve la vista previa; el cliente nunca lo ve.
  *   3. Medio de pago (venta de contado) o cuotas (crédito).
  *   → "Registrar factura": se guarda, se descuenta el inventario y se abre la factura lista para compartir.
  *
@@ -20,7 +21,9 @@ import { cargarBorradorGuardado, cuotasVigentes, guardarBorradorFactura, reconci
 import { api, ErrorApi } from "@/lib/http";
 import { partirNombre } from "@/lib/productos";
 import { calcularPago } from "@/lib/pagos";
-import { clienteSchema } from "@/lib/validaciones";
+import { repartirAdicional, type FilaReparto } from "@/lib/repartoAdicional";
+import { sinNombreNiTelefono } from "@/lib/cliente-factura";
+import { clienteFacturaSchema } from "@/lib/validaciones";
 import type { ClienteDatos, FacturaDetalle, MedioPago, NombreActivo, ProductoVenta, TipoFactura } from "@/tipos";
 import { Mensaje, Tarjeta } from "../ui/Basicos";
 import { Boton } from "../ui/Boton";
@@ -28,7 +31,7 @@ import { CampoDinero } from "../ui/Campo";
 import { diaYaPaso, revisarValoresCuotas } from "@/lib/cuotas";
 import { Desplegable } from "../ui/Desplegable";
 import { Icono } from "../ui/Icono";
-import { Modal } from "../ui/Modal";
+import { Confirmar, Modal } from "../ui/Modal";
 import { useAvisos } from "../ui/Avisos";
 import { BuscadorProductos } from "./BuscadorProductos";
 import { CLIENTE_VACIO, DatosCliente } from "./DatosCliente";
@@ -85,7 +88,8 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
 
   const consultaSectores = useConsulta<{ sectores: NombreActivo[] }>("/api/sectores");
   const sectores = consultaSectores.datos?.sectores ?? null;
-  const sinSectores = sectores?.length === 0;
+  /** Crédito sin nombre ni teléfono: se pide confirmar antes de registrarlo. */
+  const [confirmarSinDatos, setConfirmarSinDatos] = useState(false);
 
   /** El vendedor agregó una zona desde la factura: recargar la lista y dejarla elegida. */
   async function alAgregarSector(nombre: string) {
@@ -206,6 +210,37 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
   /* ------------------------------- Totales ------------------------------- */
   const subtotal = useMemo(() => lineas.reduce((acc, l) => acc + l.producto.precio * l.cantidad, 0), [lineas]);
   const total = subtotal + adicional - descuento;
+
+  /*
+   * Vista previa del costo adicional repartido dentro del precio de los productos (misma función que
+   * usa el servidor, que de todas formas recalcula al registrar). Solo lo ve la vendedora:
+   * el cliente ve el precio final de cada perfume y el total, nunca la palabra «adicional».
+   */
+  const repartoPorProducto = useMemo(() => {
+    const porProducto = new Map<string, FilaReparto[]>();
+    try {
+      const filas = repartirAdicional(
+        lineas.map((l) => ({ productoId: l.producto.id, precioLista: l.producto.precio, cantidad: l.cantidad })),
+        adicional,
+      );
+      for (const f of filas) porProducto.set(f.productoId, [...(porProducto.get(f.productoId) ?? []), f]);
+    } catch {
+      // Sin productos o valores no válidos: no hay vista previa (el servidor valida al registrar)
+    }
+    return porProducto;
+  }, [lineas, adicional]);
+  const conAdicional = adicional > 0 && repartoPorProducto.size > 0;
+  /** «$ 45.000» o, si la línea quedó dividida, «$ 45.001 (x1) y $ 45.000 (x1)». */
+  const preciosFinales = (productoId: string) => {
+    const filas = repartoPorProducto.get(productoId) ?? [];
+    return filas.map((f) => (filas.length > 1 ? `${pesos(f.precioUnitarioFinal)} (x${f.cantidad})` : pesos(f.precioUnitarioFinal))).join(" y ");
+  };
+  const subtotalLinea = (l: Linea) =>
+    repartoPorProducto.get(l.producto.id)?.reduce((acc, f) => acc + f.subtotalFinal, 0) ?? l.producto.precio * l.cantidad;
+  /** «Así lo verá el cliente: Perfume A $ 45.000 · Perfume B $ 35.000». */
+  const vistaCliente = lineas
+    .map((l) => `${partirNombre(l.producto.nombre)[0]} ${preciosFinales(l.producto.id)}${l.cantidad > 1 && (repartoPorProducto.get(l.producto.id)?.length ?? 0) < 2 ? ` x${l.cantidad}` : ""}`)
+    .join(" · ");
   const enFactura = useMemo(() => Object.fromEntries(lineas.map((l) => [l.producto.id, l.cantidad])), [lineas]);
 
   /* ------------------------------- Productos ------------------------------ */
@@ -256,15 +291,20 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
   }
 
   /* -------------------------------- Registrar ------------------------------- */
-  async function registrar() {
+  /**
+   * Registra la factura. En un crédito sin nombre ni teléfono, primero se pide confirmación
+   * (después solo se encontraría por el número de factura); al confirmar se llama con confirmado = true.
+   */
+  async function registrar(confirmado = false) {
+    setConfirmarSinDatos(false);
     setErroresGenerales([]);
     setErrorCuotas("");
     setErrorPago("");
     // Se revisan TODOS los pasos y se listan juntos, para que la persona vea de una vez qué falta
     const errores: string[] = [];
 
-    // 1. Cliente
-    const validacion = clienteSchema.safeParse(cliente);
+    // 1. Cliente: todos los datos son opcionales, pero lo que se escriba debe estar bien
+    const validacion = clienteFacturaSchema.safeParse(cliente);
     if (!validacion.success) {
       const erroresCampos: Partial<Record<keyof ClienteDatos, string>> = {};
       for (const i of validacion.error.issues) {
@@ -272,11 +312,11 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
         if (!erroresCampos[campo]) erroresCampos[campo] = i.message;
       }
       setErroresCliente(erroresCampos);
-      errores.push("Paso 1: hay datos del cliente sin completar o con errores.");
-    } else if (!sectores?.some((s) => s.nombre === validacion.data.sector)) {
-      // El sector debe ser uno de los activos del local (el servidor lo vuelve a verificar)
-      setErroresCliente({ sector: "Elige un sector de la lista." });
-      errores.push(consultaSectores.error || "Paso 1: falta elegir el sector.");
+      errores.push("Paso 1: hay datos del cliente con errores.");
+    } else if (validacion.data.sector && !sectores?.some((s) => s.nombre === validacion.data.sector)) {
+      // El sector es opcional; si se eligió, debe ser uno de los activos del local (el servidor lo vuelve a verificar)
+      setErroresCliente({ sector: "Elige un sector de la lista o deja «Sin sector»." });
+      errores.push(consultaSectores.error || "Paso 1: el sector elegido ya no está en la lista.");
     } else {
       setErroresCliente({});
     }
@@ -323,6 +363,12 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
     }
 
     if (errores.length > 0 || !validacion.success) return setErroresGenerales(errores);
+
+    // Crédito sin nombre ni teléfono: confirmar antes de guardarlo
+    if (esCredito && !confirmado && sinNombreNiTelefono(validacion.data)) {
+      setConfirmarSinDatos(true);
+      return;
+    }
 
     setGuardando(true);
     try {
@@ -397,7 +443,7 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
       )}
 
       <Tarjeta>
-        <DatosCliente valor={cliente} onCambio={setCliente} errores={erroresCliente} sectores={sectores} onSectorAgregado={alAgregarSector} />
+        <DatosCliente tipo={tipo} valor={cliente} onCambio={setCliente} errores={erroresCliente} sectores={sectores} onSectorAgregado={alAgregarSector} />
       </Tarjeta>
 
       <Tarjeta>
@@ -420,7 +466,18 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
                     <p className="text-lg font-bold break-words">{partirNombre(l.producto.nombre)[0]}</p>
                     {partirNombre(l.producto.nombre)[1] && <p className="text-base break-words">{partirNombre(l.producto.nombre)[1]}</p>}
                     <p className="text-base text-texto-suave">
-                      {pesos(l.producto.precio)} c/u · Disponibles: {l.producto.stock}
+                      {conAdicional ? (
+                        // Precio del inventario tachado y, al lado, el precio con el adicional (el que verá el cliente)
+                        <>
+                          <span className="sr-only">Precio del inventario: </span>
+                          <del>{pesos(l.producto.precio)}</del>{" "}
+                          <span className="sr-only">Precio con el costo adicional: </span>
+                          <ins className="font-bold text-texto no-underline">{preciosFinales(l.producto.id)}</ins> c/u
+                        </>
+                      ) : (
+                        <>{pesos(l.producto.precio)} c/u</>
+                      )}{" "}
+                      · Disponibles: {l.producto.stock}
                     </p>
                   </div>
                   {/* Control de cantidad con botones grandes */}
@@ -455,7 +512,7 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
                     </button>
                   </div>
                   <div className="flex items-center justify-between gap-3 sm:justify-end">
-                    <p className="text-xl font-bold">{pesos(l.producto.precio * l.cantidad)}</p>
+                    <p className="text-xl font-bold">{pesos(subtotalLinea(l))}</p>
                     <button
                       type="button"
                       onClick={() => quitar(l.producto.id)}
@@ -478,7 +535,17 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
       </Desplegable>
 
       <Desplegable titulo="Costo adicional" resumen={adicional > 0 ? `+ ${pesos(adicional)}` : undefined}>
-        <CampoDinero etiqueta="Valor del costo adicional (ej. domicilio)" valor={adicional} onCambio={setAdicional} ayuda="Valor fijo que se SUMA al total." />
+        <CampoDinero
+          etiqueta="Valor del costo adicional (ej. domicilio)"
+          valor={adicional}
+          onCambio={setAdicional}
+          ayuda="Se reparte dentro del precio de los productos. El cliente no lo ve como un cobro aparte."
+        />
+        {conAdicional && (
+          <p className="mt-3 rounded-xl border-2 border-info-700 bg-info-50 p-3 text-lg break-words" aria-live="polite">
+            <b>Así lo verá el cliente:</b> {vistaCliente}
+          </p>
+        )}
       </Desplegable>
 
       <Desplegable titulo="Notas (opcional)" resumen={notas.trim() ? "Con nota" : undefined}>
@@ -530,28 +597,35 @@ export function FormularioFactura({ tipo, productoInicialId, onRegistrada }: Pro
       <Tarjeta className="border-marca-700">
         <h2 className="sr-only">Resumen de la factura</h2>
         <dl className="space-y-1 text-lg">
-          <div className="flex justify-between"><dt>Subtotal</dt><dd>{pesos(subtotal)}</dd></div>
-          {adicional > 0 && <div className="flex justify-between"><dt>Costo adicional</dt><dd>+ {pesos(adicional)}</dd></div>}
+          {/* El subtotal ya incluye el costo adicional (va dentro del precio de los productos) */}
+          <div className="flex justify-between"><dt>Subtotal</dt><dd>{pesos(subtotal + adicional)}</dd></div>
           {descuento > 0 && <div className="flex justify-between"><dt>Descuento</dt><dd>− {pesos(descuento)}</dd></div>}
           <div className={`flex justify-between border-t-2 pt-2 text-3xl font-bold ${total < 0 ? "text-peligro-800" : "text-acento"}`}>
             <dt>Total</dt>
             <dd aria-live="polite">{pesos(total)}</dd>
           </div>
         </dl>
-        {sinSectores && (
-          <div className="mt-4">
-            <Mensaje tono="alerta">Falta el sector: agrégalo en «1. Datos del cliente» con el botón «Agregar sector».</Mensaje>
-          </div>
-        )}
+        {/* Nota solo para la vendedora (no sale en la factura) */}
+        {adicional > 0 && <p className="mt-2 text-base text-texto-suave">Incluye {pesos(adicional)} de costo adicional repartido en los productos.</p>}
         <div className="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Boton variante="secundario" icono="basura" onClick={limpiar} disabled={guardando}>
             Limpiar todo
           </Boton>
-          <Boton onClick={registrar} cargando={guardando} disabled={sinSectores} icono="check" className="sm:min-w-72">
+          <Boton onClick={() => registrar()} cargando={guardando} icono="check" className="sm:min-w-72">
             {esCredito ? "Registrar crédito" : "Registrar factura"}
           </Boton>
         </div>
       </Tarjeta>
+
+      <Confirmar
+        abierto={confirmarSinDatos}
+        titulo="Crédito sin datos del cliente"
+        mensaje="Este crédito no tiene nombre ni teléfono del cliente. Después solo podrás encontrarlo por el número de factura. ¿Registrarlo de todas formas?"
+        textoCancelar="No, volver"
+        textoConfirmar="Sí, registrar"
+        onConfirmar={() => registrar(true)}
+        onCerrar={() => setConfirmarSinDatos(false)}
+      />
 
       {/* La factura se abre lista para compartir */}
       <Modal

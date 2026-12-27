@@ -33,7 +33,8 @@ export function TarjetaFactura({
         <h3 className="text-xl font-bold break-words">{f.clienteNombre}</h3>
         {f.clienteEmpresa && <p className="text-base break-words text-texto-suave">Empresa: {f.clienteEmpresa}</p>}
         <p className="text-base text-texto-suave">
-          Factura N° {numeroFactura(f.numero)} · C.C. {f.clienteIdentificacion}
+          Factura N° {numeroFactura(f.numero)}
+          {f.clienteIdentificacion && ` · C.C. ${f.clienteIdentificacion}`}
         </p>
         <p className="text-base text-texto-suave">
           {f.estado === "COMPLETADA" && f.tipo === "CREDITO" && f.completadaEn && !f.anulada

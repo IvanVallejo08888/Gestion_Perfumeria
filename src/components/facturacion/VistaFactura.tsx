@@ -5,23 +5,31 @@
  * sus pagos) debajo del total va: forma de pago, los abonos realizados, el total abonado y el
  * saldo pendiente; si ya está pagado, el recuadro verde «CRÉDITO PAGADO POR COMPLETO».
  * Todo sale de factura.pagos (resumenPagosCredito, calculado por el servidor con los abonos).
- * Al cliente NO se le muestran las cuotas ni sus fechas (son de uso interno).
+ * Al cliente NO se le muestran las cuotas ni sus fechas (son de uso interno), ni el costo adicional:
+ * va sumado dentro del precio de cada producto (repartirAdicional).
  *
  * Con `abonoDestacadoId` (al registrar un abono o al volver a ver uno) la factura lleva arriba
  * el recuadro «Abono de hoy» con los valores de ese momento, y el WhatsApp es el del abono.
  */
 "use client";
 
+import { useState } from "react";
 import { describirClasificacion, ETIQUETA_TIPO } from "@/lib/clasificacion";
+import { nombreCliente } from "@/lib/cliente-factura";
 import { fecha, fechaHora, numeroFactura, pesos } from "@/lib/formato";
 import { abonosParaFactura, resumenPagosCredito } from "@/lib/pagos-credito";
+import { subtotalParaCliente } from "@/lib/repartoAdicional";
 import { textoMedioPago } from "@/lib/pagos";
-import { enlaceWhatsApp, enlaceWhatsAppAbono, etiquetaAbono } from "@/lib/whatsapp";
+import { api } from "@/lib/http";
+import { etiquetaAbono, mensajeAbono, mensajeFactura } from "@/lib/whatsapp";
 import type { FacturaDetalle } from "@/tipos";
 import { DocumentoCompartible, EncabezadoLocal, FilaDocumento as Fila, nombreParaArchivo } from "../compartir/DocumentoCompartible";
 import { Mensaje } from "../ui/Basicos";
 
-export function VistaFactura({ factura, abonoDestacadoId }: { factura: FacturaDetalle; abonoDestacadoId?: string | null }) {
+export function VistaFactura({ factura: original, abonoDestacadoId }: { factura: FacturaDetalle; abonoDestacadoId?: string | null }) {
+  // Celular escrito al enviar por WhatsApp y guardado en la factura (la factura no tenía): se muestra al instante
+  const [telefonoGuardado, setTelefonoGuardado] = useState<string | null>(null);
+  const factura = original.clienteTelefono || !telefonoGuardado ? original : { ...original, clienteTelefono: telefonoGuardado };
   const esCredito = factura.tipo === "CREDITO";
   const pagos = esCredito ? factura.pagos : null;
 
@@ -56,8 +64,12 @@ export function VistaFactura({ factura, abonoDestacadoId }: { factura: FacturaDe
       titulo={`Factura ${numeroFactura(factura.numero)}${abono ? " · Abono" : ""}`}
       nombreArchivo={`Factura_${numeroFactura(factura.numero)}${abono ? "_Abono" : ""}_${nombreParaArchivo(factura.clienteNombre)}`}
       whatsapp={{
-        enlace: abono ? enlaceWhatsAppAbono(factura, abono.id) : enlaceWhatsApp(factura),
+        texto: (abono ? mensajeAbono(factura, abono.id) : null) ?? mensajeFactura(factura),
         telefono: factura.clienteTelefono,
+        guardarTelefono: async (telefono) => {
+          await api(`/api/facturas/${factura.id}/telefono`, { method: "PATCH", json: { telefono } });
+          setTelefonoGuardado(telefono);
+        },
       }}
       bloqueo={bloqueo}
     >
@@ -91,13 +103,14 @@ export function VistaFactura({ factura, abonoDestacadoId }: { factura: FacturaDe
       )}
 
       <div className="mt-4 border-y border-dashed border-black py-3">
-        <p className="break-words"><b>Cliente:</b> {factura.clienteNombre}</p>
+        {/* Los datos del cliente son opcionales: sin nombre sale «Consumidor final» y las líneas vacías no se muestran */}
+        <p className="break-words"><b>Cliente:</b> {nombreCliente(factura.clienteNombre)}</p>
         {/* Solo si el cliente tenía empresa el día de la venta (las facturas antiguas no la tienen) */}
         {factura.clienteEmpresa && <p className="break-words"><b>Empresa:</b> {factura.clienteEmpresa}</p>}
-        <p><b>Identificación:</b> {factura.clienteIdentificacion}</p>
-        <p><b>Teléfono:</b> {factura.clienteTelefono}</p>
-        <p><b>Dirección:</b> {factura.clienteDireccion}</p>
-        <p><b>Sector:</b> {factura.clienteSector}</p>
+        {factura.clienteIdentificacion && <p><b>Identificación:</b> {factura.clienteIdentificacion}</p>}
+        {factura.clienteTelefono && <p><b>Teléfono:</b> {factura.clienteTelefono}</p>}
+        {factura.clienteDireccion && <p className="break-words"><b>Dirección:</b> {factura.clienteDireccion}</p>}
+        {factura.clienteSector && <p><b>Sector:</b> {factura.clienteSector}</p>}
       </div>
 
       <table className="mt-3 w-full">
@@ -141,8 +154,9 @@ export function VistaFactura({ factura, abonoDestacadoId }: { factura: FacturaDe
       </table>
 
       <div className="mt-2 space-y-0.5 border-t border-dashed border-black pt-2">
-        <Fila etiqueta="Subtotal" valor={pesos(factura.subtotal)} />
-        {factura.adicional > 0 && <Fila etiqueta="Costo adicional" valor={`+ ${pesos(factura.adicional)}`} />}
+        {/* El costo adicional NUNCA se muestra al cliente: va dentro del precio de los productos (y en las
+            facturas antiguas, dentro del subtotal). Ver subtotalParaCliente. */}
+        <Fila etiqueta="Subtotal" valor={pesos(subtotalParaCliente(factura))} />
         {factura.descuento > 0 && <Fila etiqueta="Descuento" valor={`− ${pesos(factura.descuento)}`} />}
         <div className="flex justify-between pt-1 text-[20px] font-bold">
           <span>TOTAL</span>

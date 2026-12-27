@@ -7,9 +7,11 @@
  */
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useCompartirDocumento } from "@/hooks/useCompartirDocumento";
+import { enlaceConTexto } from "@/lib/whatsapp";
 import { Boton } from "../ui/Boton";
+import { Campo } from "../ui/Campo";
 import { useAvisos } from "../ui/Avisos";
 
 interface Props {
@@ -18,10 +20,12 @@ interface Props {
   /** Nombre del archivo sin extensión (por ejemplo "Factura_000007_Ivan_vallejo"). */
   nombreArchivo: string;
   /**
-   * Botón de WhatsApp: el enlace listo (null si el teléfono no es un celular válido) y el teléfono
-   * para el mensaje de error. Si no se pasa, no se muestra el botón (por ejemplo, un abono anulado).
+   * Botón de WhatsApp: el texto del mensaje y el celular guardado (null si no hay).
+   * Sin celular, el botón aparece desactivado y se ofrece escribir el número en el momento;
+   * con `guardarTelefono`, ese número se puede guardar en la factura si la persona lo marca.
+   * Si no se pasa, no se muestra el botón (por ejemplo, un abono anulado).
    */
-  whatsapp?: { enlace: string | null; telefono: string };
+  whatsapp?: { texto: string; telefono: string | null; guardarTelefono?: (telefono: string) => Promise<void> };
   /** Si se pasa, reemplaza TODOS los botones (por ejemplo, una venta anulada no se comparte). */
   bloqueo?: ReactNode;
   children: ReactNode;
@@ -31,12 +35,15 @@ export function DocumentoCompartible({ titulo, nombreArchivo, whatsapp, bloqueo,
   const avisos = useAvisos();
   const { ref, ocupado, ejecutar, imprimir } = useCompartirDocumento({ titulo, nombreArchivo });
 
+  const sinTelefono = !!whatsapp && !whatsapp.telefono?.trim();
+
   function enviarWhatsApp() {
-    if (!whatsapp?.enlace) {
+    const enlace = whatsapp ? enlaceConTexto(whatsapp.telefono, whatsapp.texto) : null;
+    if (!enlace) {
       avisos.error(`El teléfono «${whatsapp?.telefono ?? ""}» no es un celular válido. No se puede abrir WhatsApp.`);
       return;
     }
-    window.open(whatsapp.enlace, "_blank", "noopener,noreferrer");
+    window.open(enlace, "_blank", "noopener,noreferrer");
   }
 
   return (
@@ -47,15 +54,22 @@ export function DocumentoCompartible({ titulo, nombreArchivo, whatsapp, bloqueo,
         <>
           {/* Botones de acción grandes: WhatsApp primero y en verde */}
           <div className="mb-3 grid gap-3 sm:grid-cols-2">
-            {whatsapp && (
-              <Boton variante="exito" icono="mensaje" onClick={enviarWhatsApp}>
-                Enviar por WhatsApp al cliente
-              </Boton>
-            )}
+            {whatsapp &&
+              (sinTelefono ? (
+                // Sin celular guardado: el botón queda desactivado y abajo se puede escribir el número
+                <Boton variante="exito" icono="mensaje" disabled>
+                  Agrega el teléfono del cliente para enviar por WhatsApp
+                </Boton>
+              ) : (
+                <Boton variante="exito" icono="mensaje" onClick={enviarWhatsApp}>
+                  Enviar por WhatsApp al cliente
+                </Boton>
+              ))}
             <Boton icono="compartir" cargando={ocupado === "imagen"} disabled={!!ocupado} onClick={() => ejecutar("imagen")}>
               Compartir imagen
             </Boton>
           </div>
+          {whatsapp && sinTelefono && <WhatsAppSinTelefono texto={whatsapp.texto} guardarTelefono={whatsapp.guardarTelefono} />}
           {whatsapp && (
             <p className="mb-3 text-base text-texto-suave">
               WhatsApp no permite adjuntar la imagen automáticamente desde un enlace: el mensaje lleva el detalle en texto. Si quieres enviar la imagen, usa «Compartir imagen».
@@ -85,6 +99,68 @@ export function DocumentoCompartible({ titulo, nombreArchivo, whatsapp, bloqueo,
           {children}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * La factura no tiene celular: se escribe uno solo para enviar este mensaje.
+ * Si se marca «Guardar este número en la factura», queda en la copia de la factura (no en Clientes).
+ */
+function WhatsAppSinTelefono({ texto, guardarTelefono }: { texto: string; guardarTelefono?: (telefono: string) => Promise<void> }) {
+  const avisos = useAvisos();
+  const idCasilla = useId();
+  const [numero, setNumero] = useState("");
+  const [guardar, setGuardar] = useState(false);
+  const [error, setError] = useState("");
+  const [guardando, setGuardando] = useState(false);
+
+  async function enviar() {
+    const enlace = enlaceConTexto(numero, texto);
+    if (!enlace) {
+      setError("Escribe un celular válido de 10 dígitos que empiece por 3 (por ejemplo 300 123 4567).");
+      return;
+    }
+    setError("");
+    // WhatsApp se abre primero (si se espera al servidor, el navegador puede bloquear la ventana)
+    window.open(enlace, "_blank", "noopener,noreferrer");
+    if (guardar && guardarTelefono) {
+      setGuardando(true);
+      try {
+        await guardarTelefono(numero.trim());
+        avisos.exito("Celular guardado en la factura.");
+      } catch (e) {
+        avisos.error((e as Error).message);
+      } finally {
+        setGuardando(false);
+      }
+    }
+  }
+
+  return (
+    <div className="mb-3 space-y-3 rounded-xl border-2 border-linea p-3">
+      <Campo
+        etiqueta="Celular para enviar por WhatsApp"
+        type="tel"
+        inputMode="tel"
+        autoComplete="off"
+        value={numero}
+        onChange={(e) => {
+          setNumero(e.target.value);
+          setError("");
+        }}
+        error={error}
+        ayuda="Solo para enviar este mensaje."
+      />
+      {guardarTelefono && (
+        <label htmlFor={idCasilla} className="flex min-h-12 cursor-pointer items-center gap-3 text-lg">
+          <input id={idCasilla} type="checkbox" className="size-6" checked={guardar} onChange={(e) => setGuardar(e.target.checked)} />
+          Guardar este número en la factura
+        </label>
+      )}
+      <Boton variante="exito" icono="mensaje" onClick={enviar} cargando={guardando} className="w-full sm:w-auto">
+        Enviar por WhatsApp
+      </Boton>
     </div>
   );
 }

@@ -148,14 +148,16 @@ export function ListaClientes() {
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h3 className="text-xl font-bold break-words text-acento underline-offset-4">{c.nombre}</h3>
+                    <h3 className="text-xl font-bold break-words text-acento underline-offset-4">{c.nombre || "Sin nombre"}</h3>
                     {c.saldoPendiente > 0 && <Insignia tono="alerta">Debe {pesos(c.saldoPendiente)}</Insignia>}
                   </div>
                   {c.empresa && <p className="text-base break-words text-texto-suave">Empresa: {c.empresa}</p>}
+                  {/* Un cliente creado desde la factura solo con la cédula puede no tener celular ni sector */}
                   <p className="text-base text-texto-suave">
-                    C.C. {c.identificacion} · Cel. {c.telefono}
+                    C.C. {c.identificacion}
+                    {c.telefono && ` · Cel. ${c.telefono}`}
                   </p>
-                  <p className="text-base text-texto-suave">Sector: {c.sector}</p>
+                  {c.sector && <p className="text-base text-texto-suave">Sector: {c.sector}</p>}
                   <p className="mt-2 text-lg">
                     <strong>{c.compras}</strong> {c.compras === 1 ? "compra" : "compras"} · Total <strong>{pesos(c.totalComprado)}</strong>
                   </p>

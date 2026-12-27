@@ -88,7 +88,7 @@ export function DetalleCliente({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <h2 id={`cliente-${cliente.id}`} className="text-3xl font-bold break-words">
-              {cliente.nombre}
+              {cliente.nombre || "Sin nombre"}
             </h2>
             <dl className="mt-2 grid gap-1 text-lg">
               <div>
@@ -97,15 +97,15 @@ export function DetalleCliente({
               </div>
               <div>
                 <dt className="inline font-bold">Celular: </dt>
-                <dd className="inline">{cliente.telefono}</dd>
+                <dd className="inline">{cliente.telefono || "—"}</dd>
               </div>
               <div className="break-words">
                 <dt className="inline font-bold">Dirección de residencia: </dt>
-                <dd className="inline">{cliente.direccion}</dd>
+                <dd className="inline">{cliente.direccion || "—"}</dd>
               </div>
               <div>
                 <dt className="inline font-bold">Sector: </dt>
-                <dd className="inline">{cliente.sector}</dd>
+                <dd className="inline">{cliente.sector || "—"}</dd>
               </div>
               {/* Solo si tiene empresa: si no, no aparece ni la etiqueta */}
               {cliente.empresa && (
@@ -251,7 +251,7 @@ function EditarCliente({ cliente, onCerrar, onGuardado }: { cliente: ClienteDeta
   const consultaSectores = useConsulta<{ sectores: NombreActivo[] }>("/api/sectores");
   const sectores = consultaSectores.datos?.sectores ?? null;
   const nombresSector = sectores ? sectores.map((s) => s.nombre) : [];
-  if (sectores && !nombresSector.includes(cliente.sector)) nombresSector.unshift(cliente.sector);
+  if (sectores && cliente.sector && !nombresSector.includes(cliente.sector)) nombresSector.unshift(cliente.sector);
 
   const cambiar = (campo: keyof ClienteDatos, valor: string) => setForm({ ...form, [campo]: valor });
 

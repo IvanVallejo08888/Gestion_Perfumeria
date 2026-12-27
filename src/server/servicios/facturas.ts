@@ -2,10 +2,11 @@
  * Servicio de facturación.
  *
  * Al registrar una factura, TODO ocurre dentro de una transacción:
- *   1. Guarda o actualiza el cliente.
+ *   1. Guarda o actualiza el cliente (solo si se escribió la cédula: los datos del cliente son opcionales).
  *   2. Descuenta el stock de cada producto (si no alcanza, se cancela toda la venta).
- *   3. Asigna el número consecutivo del local.
- *   4. Calcula el medio de pago (contado): efectivo + transferencia = total.
+ *   3. Reparte el costo adicional dentro del precio de los productos (repartirAdicional, el cliente no lo
+ *      ve), calcula los totales y el medio de pago (contado): efectivo + transferencia = total.
+ *   4. Asigna el número consecutivo del local.
  *   5. Guarda la factura, sus productos, un movimiento VENTA por producto y (si es crédito) sus cuotas.
  * Si algo falla, no se guarda nada y el inventario queda intacto.
  *
@@ -13,20 +14,24 @@
  * productos al inventario y la deja en el historial con el motivo, quién y cuándo.
  */
 import "server-only";
-import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { abonos, clientes, cuotas, facturaItems, facturas, locales, marcas, productos, sectores } from "@/db/schema";
 import { ApiError, type VendedorSesion } from "@/lib/api";
 import { revisarValoresCuotas } from "@/lib/cuotas";
 import { camposBusquedaCliente, escaparLike, normalizarTexto, soloDigitos } from "@/lib/formato";
+import { nombreCliente } from "@/lib/cliente-factura";
 import { resumenPagosCredito } from "@/lib/pagos-credito";
-import type { AbonoDetalle, ClienteDatos, FacturaDetalle, FacturaResumen, MedioPago, ResultadoAnulacion } from "@/tipos";
+import { comprobarReparto, repartirAdicional } from "@/lib/repartoAdicional";
+import type { ClienteFactura } from "@/lib/validaciones";
+import type { AbonoDetalle, FacturaDetalle, FacturaResumen, MedioPago, ResultadoAnulacion } from "@/tipos";
 import { registrarMovimientos } from "./movimientos";
 import { resolverPago } from "./pagos";
 
 export interface DatosNuevaFactura {
   tipo: "NORMAL" | "CREDITO";
-  cliente: ClienteDatos;
+  /** Datos ya validados por clienteFacturaSchema (vacío = null). */
+  cliente: ClienteFactura;
   items: { productoId: string; cantidad: number }[];
   adicional: number;
   descuento: number;
@@ -45,36 +50,74 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
   for (const item of datos.items) cantidades.set(item.productoId, (cantidades.get(item.productoId) ?? 0) + item.cantidad);
 
   return db.transaction(async (tx) => {
-    /* El sector debe ser uno de los activos del local; en la factura se guarda su nombre */
-    const sector = await tx.query.sectores.findFirst({
-      where: and(eq(sectores.localId, localId), eq(sectores.nombre, datos.cliente.sector), eq(sectores.activo, true)),
-    });
-    if (!sector) throw new ApiError(400, "El sector elegido no existe o está desactivado en este local.");
+    /* El sector es opcional; si se eligió, debe ser uno de los activos del local (en la factura se guarda su nombre) */
+    const c = datos.cliente;
+    if (c.sector) {
+      const sector = await tx.query.sectores.findFirst({
+        where: and(eq(sectores.localId, localId), eq(sectores.nombre, c.sector), eq(sectores.activo, true)),
+      });
+      if (!sector) throw new ApiError(400, "El sector elegido no existe o está desactivado en este local.");
+    }
 
-    /* 1. Cliente: se crea o se actualizan sus datos (con sus columnas de búsqueda al día) */
-    // La cédula se guarda y se compara solo con dígitos: así el índice único (local, cédula) no deja
-    // crear el mismo cliente dos veces por puntos o espacios. Un cliente copiado de otro local entra
-    // aquí como cliente nuevo de este local (no se mezclan historiales).
-    const identificacion = soloDigitos(datos.cliente.identificacion);
-    const empresa = datos.cliente.empresa?.trim() || null;
-    const busqueda = camposBusquedaCliente(datos.cliente.nombre, datos.cliente.telefono, empresa);
-    const [cliente] = await tx
-      .insert(clientes)
-      .values({ localId, ...datos.cliente, identificacion, empresa, ...busqueda })
-      .onConflictDoUpdate({
-        target: [clientes.localId, clientes.identificacion],
-        set: {
-          nombre: datos.cliente.nombre,
-          telefono: datos.cliente.telefono,
-          direccion: datos.cliente.direccion,
-          sector: datos.cliente.sector,
-          // Lo que quedó en el formulario: si la vendedora borró la empresa, queda sin empresa (null)
-          empresa,
-          ...busqueda,
-          actualizadoEn: new Date(),
-        },
-      })
-      .returning();
+    /* 1. Cliente (todos sus datos son opcionales):
+     *  - Con cédula: se crea o se actualizan sus datos, como siempre. Un campo que se deja vacío NO
+     *    borra lo que el cliente ya tenía (nombre, celular, dirección, sector); la empresa sí sigue la
+     *    regla de antes: si se deja vacía, queda sin empresa.
+     *  - Sin cédula: no se crea cliente (clienteId = null); lo escrito queda solo en la copia de la factura.
+     * La cédula se guarda y se compara solo con dígitos: así el índice único (local, cédula) no deja
+     * crear el mismo cliente dos veces por puntos o espacios. Un cliente copiado de otro local entra
+     * aquí como cliente nuevo de este local (no se mezclan historiales). */
+    let clienteId: string | null = null;
+    let copia = {
+      identificacion: c.identificacion,
+      nombre: c.nombre,
+      telefono: c.telefono,
+      direccion: c.direccion,
+      sector: c.sector,
+      empresa: c.empresa,
+    };
+    if (c.identificacion) {
+      const previo = await tx.query.clientes.findFirst({
+        where: and(eq(clientes.localId, localId), eq(clientes.identificacion, c.identificacion)),
+      });
+      const combinado = {
+        identificacion: c.identificacion,
+        // Los clientes registrados guardan "" (no null) en un dato que nunca se escribió
+        nombre: c.nombre ?? previo?.nombre ?? "",
+        telefono: c.telefono ?? previo?.telefono ?? "",
+        direccion: c.direccion ?? previo?.direccion ?? "",
+        sector: c.sector ?? previo?.sector ?? "",
+        empresa: c.empresa,
+      };
+      const busqueda = camposBusquedaCliente(combinado.nombre, combinado.telefono, combinado.empresa);
+      const [cliente] = await tx
+        .insert(clientes)
+        .values({ localId, ...combinado, ...busqueda })
+        .onConflictDoUpdate({
+          target: [clientes.localId, clientes.identificacion],
+          set: {
+            nombre: combinado.nombre,
+            telefono: combinado.telefono,
+            direccion: combinado.direccion,
+            sector: combinado.sector,
+            empresa: combinado.empresa,
+            ...busqueda,
+            actualizadoEn: new Date(),
+          },
+        })
+        .returning();
+      clienteId = cliente.id;
+      // La factura copia los datos del cliente como quedaron (vacío = null en la copia)
+      copia = {
+        identificacion: cliente.identificacion,
+        nombre: cliente.nombre || null,
+        telefono: cliente.telefono || null,
+        direccion: cliente.direccion || null,
+        sector: cliente.sector || null,
+        empresa: cliente.empresa,
+      };
+    }
+    const nombreFactura = nombreCliente(copia.nombre);
 
     /* 2. Descontar inventario (solo si hay stock suficiente) */
     const lineas: {
@@ -128,7 +171,16 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
       lineas.push({ productoId, nombre, precio, cantidad, stockResultante: stock, clasificacion });
     }
 
-    /* 3. Totales (el precio SIEMPRE se toma del inventario, nunca del navegador) */
+    /* 3. Totales (el precio SIEMPRE se toma del inventario, nunca del navegador).
+          El costo adicional se reparte dentro del precio de los productos (igual en contado y crédito):
+          el cliente solo ve el precio final de cada perfume y el total. Se verifica el invariante
+          suma(precio final × cantidad) = suma(precio de lista × cantidad) + adicional; si falla, no se registra nada. */
+    const lineasReparto = lineas.map((l) => ({ productoId: l.productoId, precioLista: l.precio, cantidad: l.cantidad }));
+    const reparto = repartirAdicional(lineasReparto, datos.adicional);
+    if (comprobarReparto(lineasReparto, datos.adicional, reparto) !== null) {
+      throw new ApiError(500, "No se pudo repartir el costo adicional en los productos. La venta no se registró; intenta de nuevo.");
+    }
+    // Subtotal = precios del inventario (sin el adicional); total = subtotal + adicional − descuento (igual que antes)
     const subtotal = lineas.reduce((acc, l) => acc + l.precio * l.cantidad, 0);
     const total = subtotal + datos.adicional - datos.descuento;
     if (total < 0) throw new ApiError(400, "El descuento no puede ser mayor que el valor de la factura.");
@@ -159,14 +211,14 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
         localId,
         usuarioId: vendedor.id,
         vendedorNombre: vendedor.nombre,
-        clienteId: cliente.id,
-        clienteIdentificacion: cliente.identificacion,
-        clienteNombre: cliente.nombre,
-        clienteNombreBusqueda: normalizarTexto(cliente.nombre),
-        clienteTelefono: cliente.telefono,
-        clienteDireccion: cliente.direccion,
-        clienteSector: cliente.sector,
-        clienteEmpresa: cliente.empresa,
+        clienteId,
+        clienteIdentificacion: copia.identificacion,
+        clienteNombre: nombreFactura,
+        clienteNombreBusqueda: normalizarTexto(nombreFactura),
+        clienteTelefono: copia.telefono,
+        clienteDireccion: copia.direccion,
+        clienteSector: copia.sector,
+        clienteEmpresa: copia.empresa,
         subtotal,
         adicional: datos.adicional,
         descuento: datos.descuento,
@@ -186,14 +238,19 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
         : [],
     );
 
+    // Una fila por línea del reparto (una línea dividida como último recurso da dos filas del mismo producto)
     await tx.insert(facturaItems).values(
-      lineas.map(({ clasificacion: c, stockResultante: _stock, ...l }) => ({
+      reparto.map((r) => ({ r, l: lineas[r.indiceLinea], c: lineas[r.indiceLinea].clasificacion })).map(({ r, l, c }) => ({
         facturaId: factura.id,
         productoId: l.productoId,
         nombreProducto: l.nombre,
-        precioUnitario: l.precio,
-        cantidad: l.cantidad,
-        subtotal: l.precio * l.cantidad,
+        // Lo que ve el cliente: precio con el adicional incluido
+        precioUnitario: r.precioUnitarioFinal,
+        cantidad: r.cantidad,
+        subtotal: r.subtotalFinal,
+        // Uso interno: precio del inventario y lo sumado por unidad
+        precioLista: r.precioLista,
+        adicionalUnitario: r.adicionalPorUnidad,
         marcaNombre: c.marcaId ? (nombresMarca.get(c.marcaId) ?? null) : null,
         tipo: c.tipo,
         genero: c.genero,
@@ -248,7 +305,7 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
 
 export async function listarFacturas(
   localId: string,
-  filtros: { estado?: string; tipo?: string; texto?: string; pagina?: number },
+  filtros: { estado?: string; tipo?: string; texto?: string; pagina?: number; cliente?: string },
 ): Promise<{ facturas: FacturaResumen[]; hayMas: boolean }> {
   const POR_PAGINA = 30;
   const pagina = Math.max(1, filtros.pagina ?? 1);
@@ -258,6 +315,8 @@ export async function listarFacturas(
   condiciones.push(eq(facturas.anulada, filtros.estado === "ANULADA"));
   if (filtros.estado === "PENDIENTE" || filtros.estado === "COMPLETADA") condiciones.push(eq(facturas.estado, filtros.estado));
   if (filtros.tipo === "NORMAL" || filtros.tipo === "CREDITO") condiciones.push(eq(facturas.tipo, filtros.tipo));
+  // "Consumidor final": ventas hechas sin cédula (sin cliente registrado), tengan o no nombre escrito
+  if (filtros.cliente === "SIN_REGISTRO") condiciones.push(isNull(facturas.clienteId));
   if (filtros.texto?.trim()) {
     const t = filtros.texto.trim();
     const parecido = `%${escaparLike(t)}%`;
@@ -382,7 +441,7 @@ export function serializarResumen(f: {
   tipo: "NORMAL" | "CREDITO";
   estado: "PENDIENTE" | "COMPLETADA";
   clienteNombre: string;
-  clienteIdentificacion: string;
+  clienteIdentificacion: string | null;
   clienteEmpresa: string | null;
   total: number;
   saldo: number;
@@ -416,6 +475,26 @@ export function serializarResumen(f: {
     anuladaPorNombre: f.anuladaPorNombre,
     motivoAnulacion: f.motivoAnulacion,
   };
+}
+
+/**
+ * Guarda el celular en la COPIA de la factura (para enviarla por WhatsApp), solo si no tenía uno.
+ * No crea ni cambia clientes: el historial de la factura solo se completa, nunca se sobrescribe.
+ */
+export async function guardarTelefonoFactura(localId: string, facturaId: string, telefono: string): Promise<void> {
+  const [actualizada] = await db
+    .update(facturas)
+    .set({ clienteTelefono: telefono })
+    .where(and(eq(facturas.id, facturaId), eq(facturas.localId, localId), eq(facturas.anulada, false), isNull(facturas.clienteTelefono)))
+    .returning({ id: facturas.id });
+  if (actualizada) return;
+  const factura = await db.query.facturas.findFirst({
+    where: and(eq(facturas.id, facturaId), eq(facturas.localId, localId)),
+    columns: { anulada: true },
+  });
+  if (!factura) throw new ApiError(404, "La factura no existe.");
+  if (factura.anulada) throw new ApiError(400, "Esta venta fue eliminada: no se puede modificar.");
+  throw new ApiError(409, "Esta factura ya tiene un celular guardado.");
 }
 
 /* ------------------------------- Anulación ------------------------------- */

@@ -107,8 +107,10 @@ export interface FacturaResumen {
   numero: number;
   tipo: TipoFactura;
   estado: EstadoFactura;
+  /** «Consumidor final» si la venta se hizo sin nombre del cliente. */
   clienteNombre: string;
-  clienteIdentificacion: string;
+  /** null = venta sin cédula (no hay cliente registrado). */
+  clienteIdentificacion: string | null;
   /** Copia de la empresa del cliente el día de la venta (null si no tenía o si la factura es antigua). */
   clienteEmpresa: string | null;
   total: number;
@@ -136,9 +138,10 @@ export interface ResultadoAnulacion {
 }
 
 export interface FacturaDetalle extends FacturaResumen {
-  clienteTelefono: string;
-  clienteDireccion: string;
-  clienteSector: string;
+  /** Datos opcionales del cliente: null = no se escribió (no se muestran en la factura). */
+  clienteTelefono: string | null;
+  clienteDireccion: string | null;
+  clienteSector: string | null;
   vendedorNombre: string;
   subtotal: number;
   adicional: number;
@@ -219,8 +222,10 @@ export interface Notificacion {
   titulo: string;
   descripcion: string;
   fecha: string | null;
-  /** Para cobros: identificación del cliente (abre directamente su crédito). */
+  /** Para cobros: identificación del cliente (si la venta tiene cédula). */
   clienteIdentificacion?: string;
+  /** Para cobros: el crédito («Ir a cobrar» lo abre por su id, tenga o no cédula). */
+  facturaId?: string;
   /** Para pagos de deudas: la deuda (el botón «Ir a pagar» abre directamente su ventana de pago). */
   deudaId?: string;
   /** Para pagos de deudas: a quién se le debe y cuánto falta de la cuota (para el aviso del navegador). */

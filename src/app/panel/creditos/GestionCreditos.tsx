@@ -1,6 +1,7 @@
 /**
  * Historial de créditos.
- * - Buscar por IDENTIFICACIÓN del cliente.
+ * - Buscar por cédula, celular, nombre o NÚMERO DE FACTURA (así se encuentran también los créditos
+ *   sin cédula, a nombre de «Consumidor final»). Desde Notificaciones llega ?factura=<id>: se abre ese crédito.
  * - Abonar al crédito (se aplica a las cuotas en orden). Al guardar se abre la FACTURA ACTUALIZADA
  *   (pedida de nuevo al servidor) con el recuadro «Abono de hoy», lista para enviarla al cliente
  *   (WhatsApp, imagen, PDF o impresión). Es la única pantalla al abonar.
@@ -34,8 +35,8 @@ interface Credito {
   numero: number;
   estado: "PENDIENTE" | "COMPLETADA";
   clienteNombre: string;
-  clienteIdentificacion: string;
-  clienteTelefono: string;
+  clienteIdentificacion: string | null;
+  clienteTelefono: string | null;
   clienteEmpresa: string | null;
   total: number;
   /** Calculado por el servidor con los abonos válidos (resumenPagosCredito). */
@@ -49,10 +50,12 @@ interface Credito {
   proximaCuota: string | null;
 }
 
-export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }) {
+export function GestionCreditos({ busquedaInicial, facturaInicial }: { busquedaInicial: string; facturaInicial?: string | null }) {
   const avisos = useAvisos();
   const [texto, setTexto] = useState(busquedaInicial);
   const [buscada, setBuscada] = useState(busquedaInicial);
+  /** Crédito que se abrió desde «Ir a cobrar» de Notificaciones (por su id). Se quita al buscar otra cosa. */
+  const [facturaId, setFacturaId] = useState(facturaInicial ?? null);
   const [abonando, setAbonando] = useState<string | null>(null);
   const [cuotasDe, setCuotasDe] = useState<string | null>(null);
   const [detalleId, setDetalleId] = useState<string | null>(null);
@@ -61,7 +64,7 @@ export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }
   const [abonoRegistrado, setAbonoRegistrado] = useState<{ facturaId: string; abonoId: string } | null>(null);
 
   const consulta = useConsulta<{ creditos: Credito[] }>(
-    `/api/creditos${buscada ? `?q=${encodeURIComponent(buscada)}` : ""}`,
+    `/api/creditos${facturaId ? `?factura=${encodeURIComponent(facturaId)}` : buscada ? `?q=${encodeURIComponent(buscada)}` : ""}`,
     { alError: avisos.error },
   );
   const creditos = consulta.cargando ? null : (consulta.datos?.creditos ?? (consulta.error ? [] : null));
@@ -69,6 +72,7 @@ export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }
 
   function buscar(e: FormEvent) {
     e.preventDefault();
+    setFacturaId(null);
     setBuscada(texto.trim());
   }
 
@@ -76,31 +80,32 @@ export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }
 
   return (
     <>
-      <EncabezadoPagina titulo="Créditos y abonos" descripcion="Busca al cliente por identificación, celular o nombre para ver y abonar a sus créditos." />
+      <EncabezadoPagina titulo="Créditos y abonos" descripcion="Busca por cédula, celular, nombre o número de factura para ver y abonar los créditos." />
 
       <Tarjeta className="mb-6">
         <form onSubmit={buscar} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <Campo
             className="sm:flex-1"
-            etiqueta="Buscar cliente"
-            ayuda="Identificación, celular o nombre. Puedes escribir solo una parte."
+            etiqueta="Buscar crédito"
+            ayuda="Cédula, celular, nombre o número de factura. Puedes escribir solo una parte."
             type="search"
             enterKeyHint="search"
             autoComplete="off"
             maxLength={100}
-            placeholder="Ej. 1085 o maria"
+            placeholder="Ej. 1085, maria o 45"
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
           />
           <Boton type="submit" icono="buscar">
             Buscar
           </Boton>
-          {buscada && (
+          {(buscada || facturaId) && (
             <Boton
               variante="secundario"
               onClick={() => {
                 setTexto("");
                 setBuscada("");
+                setFacturaId(null);
               }}
             >
               Ver todos los pendientes
@@ -110,14 +115,18 @@ export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }
       </Tarjeta>
 
       <h2 className="mb-3 text-2xl font-bold">
-        {buscada ? `Créditos que coinciden con «${buscada}»` : "Todos los créditos pendientes"}
+        {facturaId ? "Crédito de la notificación" : buscada ? `Créditos que coinciden con «${buscada}»` : "Todos los créditos pendientes"}
       </h2>
 
       {!creditos ? (
         <Cargando />
       ) : creditos.length === 0 ? (
-        <Vacio icono="credito" titulo={buscada ? "No se encontraron créditos" : "No hay créditos pendientes"}>
-          {buscada ? "Revisa lo que escribiste o prueba con otra parte del nombre, la identificación o el celular." : "¡Todos los créditos están al día!"}
+        <Vacio icono="credito" titulo={buscada || facturaId ? "No se encontraron créditos" : "No hay créditos pendientes"}>
+          {facturaId
+            ? "Este crédito ya no está disponible (pudo ser eliminado)."
+            : buscada
+              ? "Revisa lo que escribiste o prueba con otra parte del nombre, la cédula, el celular o el número de factura."
+              : "¡Todos los créditos están al día!"}
         </Vacio>
       ) : (
         <ul className="grid gap-4 lg:grid-cols-2">
@@ -131,9 +140,14 @@ export function GestionCreditos({ busquedaInicial }: { busquedaInicial: string }
                     <div>
                       <h3 className="text-2xl font-bold break-words">{c.clienteNombre}</h3>
                       {c.clienteEmpresa && <p className="text-base break-words text-texto-suave">Empresa: {c.clienteEmpresa}</p>}
-                      <p className="text-base text-texto-suave">
-                        C.C. {c.clienteIdentificacion} · Cel. {c.clienteTelefono}
-                      </p>
+                      {/* Cédula y celular solo si se escribieron (los créditos sin datos salen como «Consumidor final») */}
+                      {(c.clienteIdentificacion || c.clienteTelefono) && (
+                        <p className="text-base text-texto-suave">
+                          {[c.clienteIdentificacion && `C.C. ${c.clienteIdentificacion}`, c.clienteTelefono && `Cel. ${c.clienteTelefono}`]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      )}
                       <p className="text-base text-texto-suave">
                         Factura N° {numeroFactura(c.numero)} · {fechaHora(c.creadoEn)}
                       </p>
