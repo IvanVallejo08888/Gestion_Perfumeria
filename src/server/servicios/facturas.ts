@@ -4,8 +4,9 @@
  * Al registrar una factura, TODO ocurre dentro de una transacción:
  *   1. Guarda o actualiza el cliente (solo si se escribió la cédula: los datos del cliente son opcionales).
  *   2. Descuenta el stock de cada producto (si no alcanza, se cancela toda la venta).
- *   3. Asigna el número consecutivo del local.
- *   4. Calcula el medio de pago (contado): efectivo + transferencia = total.
+ *   3. Reparte el costo adicional dentro del precio de los productos (repartirAdicional, el cliente no lo
+ *      ve), calcula los totales y el medio de pago (contado): efectivo + transferencia = total.
+ *   4. Asigna el número consecutivo del local.
  *   5. Guarda la factura, sus productos, un movimiento VENTA por producto y (si es crédito) sus cuotas.
  * Si algo falla, no se guarda nada y el inventario queda intacto.
  *
@@ -21,6 +22,7 @@ import { revisarValoresCuotas } from "@/lib/cuotas";
 import { camposBusquedaCliente, escaparLike, normalizarTexto, soloDigitos } from "@/lib/formato";
 import { nombreCliente } from "@/lib/cliente-factura";
 import { resumenPagosCredito } from "@/lib/pagos-credito";
+import { comprobarReparto, repartirAdicional } from "@/lib/repartoAdicional";
 import type { ClienteFactura } from "@/lib/validaciones";
 import type { AbonoDetalle, FacturaDetalle, FacturaResumen, MedioPago, ResultadoAnulacion } from "@/tipos";
 import { registrarMovimientos } from "./movimientos";
@@ -169,7 +171,16 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
       lineas.push({ productoId, nombre, precio, cantidad, stockResultante: stock, clasificacion });
     }
 
-    /* 3. Totales (el precio SIEMPRE se toma del inventario, nunca del navegador) */
+    /* 3. Totales (el precio SIEMPRE se toma del inventario, nunca del navegador).
+          El costo adicional se reparte dentro del precio de los productos (igual en contado y crédito):
+          el cliente solo ve el precio final de cada perfume y el total. Se verifica el invariante
+          suma(precio final × cantidad) = suma(precio de lista × cantidad) + adicional; si falla, no se registra nada. */
+    const lineasReparto = lineas.map((l) => ({ productoId: l.productoId, precioLista: l.precio, cantidad: l.cantidad }));
+    const reparto = repartirAdicional(lineasReparto, datos.adicional);
+    if (comprobarReparto(lineasReparto, datos.adicional, reparto) !== null) {
+      throw new ApiError(500, "No se pudo repartir el costo adicional en los productos. La venta no se registró; intenta de nuevo.");
+    }
+    // Subtotal = precios del inventario (sin el adicional); total = subtotal + adicional − descuento (igual que antes)
     const subtotal = lineas.reduce((acc, l) => acc + l.precio * l.cantidad, 0);
     const total = subtotal + datos.adicional - datos.descuento;
     if (total < 0) throw new ApiError(400, "El descuento no puede ser mayor que el valor de la factura.");
@@ -227,14 +238,19 @@ export async function crearFactura(vendedor: VendedorSesion, datos: DatosNuevaFa
         : [],
     );
 
+    // Una fila por línea del reparto (una línea dividida como último recurso da dos filas del mismo producto)
     await tx.insert(facturaItems).values(
-      lineas.map(({ clasificacion: c, stockResultante: _stock, ...l }) => ({
+      reparto.map((r) => ({ r, l: lineas[r.indiceLinea], c: lineas[r.indiceLinea].clasificacion })).map(({ r, l, c }) => ({
         facturaId: factura.id,
         productoId: l.productoId,
         nombreProducto: l.nombre,
-        precioUnitario: l.precio,
-        cantidad: l.cantidad,
-        subtotal: l.precio * l.cantidad,
+        // Lo que ve el cliente: precio con el adicional incluido
+        precioUnitario: r.precioUnitarioFinal,
+        cantidad: r.cantidad,
+        subtotal: r.subtotalFinal,
+        // Uso interno: precio del inventario y lo sumado por unidad
+        precioLista: r.precioLista,
+        adicionalUnitario: r.adicionalPorUnidad,
         marcaNombre: c.marcaId ? (nombresMarca.get(c.marcaId) ?? null) : null,
         tipo: c.tipo,
         genero: c.genero,

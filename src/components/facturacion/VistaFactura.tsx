@@ -5,7 +5,8 @@
  * sus pagos) debajo del total va: forma de pago, los abonos realizados, el total abonado y el
  * saldo pendiente; si ya está pagado, el recuadro verde «CRÉDITO PAGADO POR COMPLETO».
  * Todo sale de factura.pagos (resumenPagosCredito, calculado por el servidor con los abonos).
- * Al cliente NO se le muestran las cuotas ni sus fechas (son de uso interno).
+ * Al cliente NO se le muestran las cuotas ni sus fechas (son de uso interno), ni el costo adicional:
+ * va sumado dentro del precio de cada producto (repartirAdicional).
  *
  * Con `abonoDestacadoId` (al registrar un abono o al volver a ver uno) la factura lleva arriba
  * el recuadro «Abono de hoy» con los valores de ese momento, y el WhatsApp es el del abono.
@@ -17,6 +18,7 @@ import { describirClasificacion, ETIQUETA_TIPO } from "@/lib/clasificacion";
 import { nombreCliente } from "@/lib/cliente-factura";
 import { fecha, fechaHora, numeroFactura, pesos } from "@/lib/formato";
 import { abonosParaFactura, resumenPagosCredito } from "@/lib/pagos-credito";
+import { subtotalParaCliente } from "@/lib/repartoAdicional";
 import { textoMedioPago } from "@/lib/pagos";
 import { api } from "@/lib/http";
 import { etiquetaAbono, mensajeAbono, mensajeFactura } from "@/lib/whatsapp";
@@ -152,8 +154,9 @@ export function VistaFactura({ factura: original, abonoDestacadoId }: { factura:
       </table>
 
       <div className="mt-2 space-y-0.5 border-t border-dashed border-black pt-2">
-        <Fila etiqueta="Subtotal" valor={pesos(factura.subtotal)} />
-        {factura.adicional > 0 && <Fila etiqueta="Costo adicional" valor={`+ ${pesos(factura.adicional)}`} />}
+        {/* El costo adicional NUNCA se muestra al cliente: va dentro del precio de los productos (y en las
+            facturas antiguas, dentro del subtotal). Ver subtotalParaCliente. */}
+        <Fila etiqueta="Subtotal" valor={pesos(subtotalParaCliente(factura))} />
         {factura.descuento > 0 && <Fila etiqueta="Descuento" valor={`− ${pesos(factura.descuento)}`} />}
         <div className="flex justify-between pt-1 text-[20px] font-bold">
           <span>TOTAL</span>

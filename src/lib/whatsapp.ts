@@ -3,13 +3,15 @@
  * Son funciones puras (sin navegador ni base de datos), por eso tienen pruebas unitarias.
  * WhatsApp no permite adjuntar imágenes desde un enlace: solo se puede llenar el texto.
  *
- * Al cliente NO se le envían las cuotas ni sus fechas (son de uso interno: cobros y avisos).
+ * Al cliente NO se le envían las cuotas ni sus fechas (son de uso interno: cobros y avisos), ni el
+ * costo adicional (ni el valor ni la palabra): va sumado dentro del precio de los productos.
  * Lo abonado y el saldo salen SIEMPRE de factura.pagos (resumenPagosCredito, calculado por
  * el servidor con los abonos válidos), nunca de «total − saldo».
  */
 import { CONSUMIDOR_FINAL } from "./cliente-factura";
 import { fecha, fechaHora, hoyColombia, numeroFactura, pesos } from "./formato";
 import { resumenPagosCredito } from "./pagos-credito";
+import { subtotalParaCliente } from "./repartoAdicional";
 import { textoMedioPago } from "./pagos";
 import type { FacturaDetalle, MedioPago } from "@/tipos";
 
@@ -68,10 +70,10 @@ export function mensajeFactura(f: FacturaDetalle): string {
     SEPARADOR,
     ...f.items.map((i) => `• ${i.nombreProducto} x${i.cantidad} — ${dinero(i.subtotal)}`),
     SEPARADOR,
-    `Subtotal: ${dinero(f.subtotal)}`,
+    // El costo adicional va dentro del precio de los productos: el cliente nunca lo ve (tampoco en facturas antiguas)
+    `Subtotal: ${dinero(subtotalParaCliente(f))}`,
   ];
 
-  if (f.adicional > 0) lineas.push(`Costo adicional: ${dinero(f.adicional)}`);
   if (f.descuento > 0) lineas.push(`Descuento: − ${dinero(f.descuento)}`);
   lineas.push(`*TOTAL: ${dinero(f.total)}*`);
 

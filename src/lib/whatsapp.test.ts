@@ -109,23 +109,47 @@ describe("numeroWhatsApp", () => {
 });
 
 describe("mensajeFactura", () => {
-  it("factura de contado: mixta con adicional, descuento y el nuevo cierre", () => {
+  it("factura ANTIGUA con adicional aparte: sin la línea «Costo adicional», subtotal con el adicional y total igual", () => {
+    // base: subtotal 100.000 + adicional 5.000 − descuento 10.000 = 95.000 (guardada antes del reparto)
     const lineas = mensajeFactura(base).split("\n");
     assert.equal(lineas[0], "¡Hola Ana Ruiz! Gracias por tu compra en Perfumería Centro 💜");
     assert.match(lineas[1], /^Factura N° 000123 · 5 (de )?nov (de )?2026/);
     assert.equal(lineas[2], "———");
     assert.equal(lineas[3], "• Agua de Rosa x2 — $ 100.000");
     assert.equal(lineas[4], "———");
-    assert.equal(lineas[5], "Subtotal: $ 100.000");
-    assert.equal(lineas[6], "Costo adicional: $ 5.000");
-    assert.equal(lineas[7], "Descuento: − $ 10.000");
-    assert.equal(lineas[8], "*TOTAL: $ 95.000*");
-    assert.equal(lineas[9], "Pago: Mixto (efectivo $ 65.000 + transferencia $ 30.000)");
-    assert.deepEqual(lineas.slice(10), ["", "¡Gracias por tu compra! 💜 Te esperamos pronto en Perfumería Centro.", "Atendido por Luisa."]);
+    assert.equal(lineas[5], "Subtotal: $ 105.000");
+    assert.equal(lineas[6], "Descuento: − $ 10.000");
+    assert.equal(lineas[7], "*TOTAL: $ 95.000*");
+    assert.equal(lineas[8], "Pago: Mixto (efectivo $ 65.000 + transferencia $ 30.000)");
+    assert.deepEqual(lineas.slice(9), ["", "¡Gracias por tu compra! 💜 Te esperamos pronto en Perfumería Centro.", "Atendido por Luisa."]);
     sinCuotas(mensajeFactura(base));
   });
 
-  it("omite el adicional y el descuento si no aplican", () => {
+  it("factura NUEVA con el adicional repartido: precios finales y TOTAL, sin la palabra «adicional»", () => {
+    // $ 40.000 + $ 30.000 con $ 10.000 de adicional → $ 45.000 y $ 35.000, TOTAL $ 80.000
+    const nueva: FacturaDetalle = {
+      ...base,
+      subtotal: 70000,
+      adicional: 10000,
+      descuento: 0,
+      total: 80000,
+      medioPago: "EFECTIVO",
+      valorEfectivo: 80000,
+      valorTransferencia: 0,
+      items: [
+        { id: "a", nombreProducto: "Perfume A", precioUnitario: 45000, cantidad: 1, subtotal: 45000 },
+        { id: "b", nombreProducto: "Perfume B", precioUnitario: 35000, cantidad: 1, subtotal: 35000 },
+      ],
+    };
+    const texto = mensajeFactura(nueva);
+    assert.ok(texto.includes("• Perfume A x1 — $ 45.000"));
+    assert.ok(texto.includes("• Perfume B x1 — $ 35.000"));
+    assert.ok(texto.includes("Subtotal: $ 80.000"));
+    assert.ok(texto.includes("*TOTAL: $ 80.000*"));
+    assert.ok(!/adicional/i.test(texto));
+  });
+
+  it("omite el descuento si no aplica", () => {
     const texto = mensajeFactura({ ...base, adicional: 0, descuento: 0, medioPago: "EFECTIVO" });
     assert.ok(!texto.includes("Costo adicional"));
     assert.ok(!texto.includes("Descuento"));
@@ -328,5 +352,22 @@ describe("cliente opcional («Consumidor final»)", () => {
     };
     assert.ok(mensajeAbono(conAbono, "a1")?.startsWith("¡Hola! Recibimos tu abono"));
     assert.equal(enlaceWhatsAppAbono(conAbono, "a1"), null);
+  });
+});
+
+describe("el costo adicional nunca aparece en los textos de WhatsApp", () => {
+  const conAdicional = { adicional: 7000 };
+  it("factura normal, crédito y abono: ninguno contiene la palabra «adicional»", () => {
+    const textos = [
+      mensajeFactura({ ...base, ...conAdicional }),
+      mensajeFactura({ ...creditoNuevo, ...conAdicional }),
+      mensajeFactura(conAbonos([abonoDetalle(10000)], conAdicional)),
+      mensajeAbono(conAbonos([abonoDetalle(10000)], conAdicional), "a1", HOY) ?? "",
+      mensajeAbono(conAbonos([abonoDetalle(140000)], conAdicional), "a1", HOY) ?? "",
+    ];
+    for (const t of textos) {
+      assert.ok(t.length > 0);
+      assert.ok(!/adicional/i.test(t), t);
+    }
   });
 });
